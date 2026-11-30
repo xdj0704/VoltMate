@@ -165,6 +165,7 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
 
 <script>
 let currentRunId = null;
+let lastAnalyzeData = null;
 let chartTemp = null, chartVolt = null;
 
 function switchTab(name) {
@@ -175,7 +176,7 @@ function switchTab(name) {
   });
   document.getElementById('view-' + name).classList.remove('hidden');
   if (name === 'evolution') loadHistory();
-  if (name === 'evidence' && currentRunId) loadEvidence(currentRunId);
+  if (name === 'evidence' && lastAnalyzeData) renderEvidence(lastAnalyzeData);
   if (name === 'replay') loadScenario();
 }
 
@@ -196,6 +197,7 @@ async function runAnalyze() {
     const resp = await fetch('/api/analyze', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data = await resp.json();
     currentRunId = data.run_id;
+    lastAnalyzeData = data;
     renderOverview(data);
     renderEvidence(data);
     document.getElementById('overview-loading').classList.add('hidden');

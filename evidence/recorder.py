@@ -69,7 +69,7 @@ class EvidenceRecorder:
             "weight": 0,
             "reliability": 0.8,
             "status": "ok",
-            "payload": json.dumps(data, ensure_ascii=False)[:500],
+            "payload": json.dumps(data, ensure_ascii=False),
             "citation": None,
         }
 
