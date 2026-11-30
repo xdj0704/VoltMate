@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+data/volmate.db
+data/volmate.db-journal
+models/*.joblib
+models/*.pkl
+.venv/
+venv/
+*.log
+temp/
