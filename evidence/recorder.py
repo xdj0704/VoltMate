@@ -179,7 +179,10 @@ def judge(evidence_list, model_prediction=None):
     # 硬红线检查
     for ev in evidence_list:
         if ev["status"] == "ok" and ev["type"] == "get_battery_state":
-            data = json.loads(ev["payload"]) if ev["payload"] else {}
+            try:
+                data = json.loads(ev["payload"]) if ev["payload"] else {}
+            except (json.JSONDecodeError, TypeError):
+                data = {}
             temp = data.get("temp_c", 0)
             if temp >= 55:
                 hard_redline = True
@@ -229,7 +232,10 @@ def judge(evidence_list, model_prediction=None):
 
 
 def _evidence_text(ev):
-    data = json.loads(ev["payload"]) if ev["payload"] else {}
+    try:
+        data = json.loads(ev["payload"]) if ev["payload"] else {}
+    except (json.JSONDecodeError, TypeError):
+        data = {}
     t = ev["type"]
     if t == "get_battery_state":
         return f"当前温度 {data.get('temp_c','?')}℃, 内阻 {data.get('internal_resistance_mohm','?')} mΩ"
