@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VoltMate 电池安全官</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--primary:#0f1e33;--accent:#3b82f6;--accent-light:#e8f0fe;--bg:#f4f7fb;--card:#fff;--text:#1f2d3d;--text2:#5b6b80;--border:#dbe4ef;--success:#16a34a;--warning:#d97706;--danger:#c62828;--danger-bg:#fce4ec;}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.6;}
+.header{background:linear-gradient(135deg,#1e3a5f,#3b82f6);color:#fff;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.15);}
+.header h1{font-size:20px;font-weight:700;}
+.header .ver{font-size:12px;opacity:.8;}
+.container{max-width:1100px;margin:0 auto;padding:20px;}
+.tabs{display:flex;gap:4px;margin-bottom:20px;background:var(--card);border-radius:12px;padding:4px;box-shadow:0 2px 8px rgba(0,0,0,.05);}
+.tab{flex:1;padding:10px;text-align:center;cursor:pointer;border-radius:8px;font-size:14px;font-weight:600;color:var(--text2);transition:.2s;}
+.tab.active{background:var(--accent);color:#fff;}
+.card{background:var(--card);border-radius:12px;padding:20px;margin-bottom:16px;box-shadow:0 2px 8px rgba(0,0,0,.05);}
+.card h3{font-size:16px;color:var(--primary);margin-bottom:12px;font-weight:700;}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px;}
+.stat{text-align:center;padding:16px;background:var(--card);border-radius:10px;border-top:3px solid var(--accent);box-shadow:0 2px 6px rgba(0,0,0,.04);}
+.stat .num{font-size:28px;font-weight:800;color:var(--accent);}
+.stat .label{font-size:12px;color:var(--text2);margin-top:4px;}
+.risk-badge{display:inline-block;padding:6px 16px;border-radius:20px;font-size:14px;font-weight:700;}
+.risk-NORMAL{background:#e8f5e9;color:#2e7d32;}
+.risk-WATCH{background:#fff3e0;color:#e65100;}
+.risk-ALERT{background:var(--danger-bg);color:var(--danger);}
+.risk-UNKNOWN{background:#e3f2fd;color:#1565c0;}
+.evidence-item{border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;}
+.evidence-item .ev-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+.evidence-item .ev-type{font-weight:700;font-size:13px;color:var(--primary);}
+.evidence-item .ev-dir{font-size:12px;padding:2px 8px;border-radius:4px;}
+.dir-risk_up{background:var(--danger-bg);color:var(--danger);}
+.dir-neutral{background:#e8f5e9;color:#2e7d32;}
+.evidence-item .ev-detail{font-size:13px;color:var(--text2);}
+.tool-call{border-left:3px solid var(--accent);padding:8px 12px;margin-bottom:6px;background:var(--accent-light);border-radius:0 6px 6px 0;font-size:13px;}
+.tool-call .tc-seq{font-weight:700;color:var(--accent);}
+.action-item{padding:8px 12px;background:#e8f5e9;border-radius:6px;margin-bottom:6px;font-size:14px;border-left:3px solid var(--success);}
+.explanation{background:var(--accent-light);border-radius:8px;padding:14px;font-size:14px;line-height:1.8;margin-top:12px;}
+.conflict-box{background:var(--danger-bg);border-radius:8px;padding:12px;margin-bottom:8px;font-size:13px;border-left:3px solid var(--danger);}
+.missing-box{background:#fff3e0;border-radius:8px;padding:10px;margin-bottom:8px;font-size:13px;}
+.btn{background:var(--accent);color:#fff;border:none;padding:10px 24px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;transition:.2s;}
+.btn:hover{background:#2563eb;}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.form-row{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+.form-row label{font-size:13px;color:var(--text2);display:block;margin-bottom:4px;}
+.form-row input,.form-row select{padding:8px 12px;border:1px solid var(--border);border-radius:6px;font-size:14px;}
+.chart-container{position:relative;height:300px;margin:12px 0;}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;margin-right:4px;}
+.tag-SIMULATED{background:#e3f2fd;color:#1565c0;}
+.tag-PUBLIC{background:#e8f5e9;color:#2e7d32;}
+.tag-MODEL_OUTPUT{background:#f3e5f5;color:#7b1fa2;}
+.tag-DERIVED_LABEL{background:#fff3e0;color:#e65100;}
+.hidden{display:none!important;}
+.note{font-size:12px;color:var(--text2);margin-top:8px;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
+th,td{padding:8px 12px;border-bottom:1px solid var(--border);text-align:left;}
+th{background:var(--accent-light);color:var(--primary);font-weight:700;}
+.loading{text-align:center;padding:40px;color:var(--text2);}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>VoltMate 电池安全官</h1>
+  <span class="ver">v0.8.0 · SIMULATED 模拟数据</span>
+</div>
+
+<div class="container">
+  <!-- Tab 导航 -->
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('overview')">状态总览</div>
+    <div class="tab" onclick="switchTab('evolution')">状态演化</div>
+    <div class="tab" onclick="switchTab('evidence')">证据空间</div>
+    <div class="tab" onclick="switchTab('replay')">场景回放</div>
+  </div>
+
+  <!-- 分析请求 -->
+  <div class="card">
+    <h3>发起分析</h3>
+    <div class="form-row">
+      <div><label>电池编号</label><select id="batteryId"><option>BAT-S1</option><option selected>BAT-S2</option><option>BAT-S3</option><option>BAT-S4</option><option>BAT-S5</option></select></div>
+      <div><label>城市</label><select id="location"><option>南京</option><option>苏州</option><option>上海</option></select></div>
+      <div style="flex:1;min-width:200px"><label>问题</label><input id="question" value="这块电池现在还能继续充电吗？" style="width:100%"></div>
+      <div><label>&nbsp;</label><button class="btn" id="analyzeBtn" onclick="runAnalyze()">开始分析</button></div>
+    </div>
+    <div class="note">数据标识：<span class="tag tag-SIMULATED">SIMULATED</span><span class="tag tag-PUBLIC">PUBLIC</span><span class="tag tag-MODEL_OUTPUT">MODEL_OUTPUT</span><span class="tag tag-DERIVED_LABEL">DERIVED_LABEL</span> · 全部为模拟数据，不采集个人信息</div>
+  </div>
+
+  <!-- 视图1: 状态总览 -->
+  <div id="view-overview">
+    <div id="overview-loading" class="loading">点击"开始分析"查看结果</div>
+    <div id="overview-content" class="hidden">
+      <div class="stat-grid">
+        <div class="stat"><div class="num" id="stat-risk">-</div><div class="label">风险等级</div></div>
+        <div class="stat"><div class="num" id="stat-score">0</div><div class="label">评分</div></div>
+        <div class="stat"><div class="num" id="stat-confidence">-</div><div class="label">置信度</div></div>
+        <div class="stat"><div class="num" id="stat-evidence">0</div><div class="label">证据数</div></div>
+      </div>
+      <div class="card">
+        <h3>结构化判断</h3>
+        <div id="risk-display" style="margin-bottom:12px;"></div>
+        <div id="actions-display"></div>
+      </div>
+      <div class="card">
+        <h3>LLM 解释</h3>
+        <div class="explanation" id="explanation-display">-</div>
+      </div>
+      <div class="card">
+        <h3>数据标识</h3>
+        <div id="flags-display"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图2: 状态演化 -->
+  <div id="view-evolution" class="hidden">
+    <div class="card">
+      <h3>温度与内阻趋势 (最近 7 天)</h3>
+      <div class="chart-container"><canvas id="chart-temp"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>电压与电流</h3>
+      <div class="chart-container"><canvas id="chart-voltage"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>统计摘要</h3>
+      <table id="stats-table">
+        <thead><tr><th>指标</th><th>值</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 视图3: 证据空间 -->
+  <div id="view-evidence" class="hidden">
+    <div id="evidence-loading" class="loading">分析后查看证据空间</div>
+    <div id="evidence-content" class="hidden">
+      <div class="card">
+        <h3>工具调用链</h3>
+        <div id="tool-calls"></div>
+      </div>
+      <div class="card">
+        <h3>证据卡片</h3>
+        <div id="evidence-list"></div>
+      </div>
+      <div id="conflict-section"></div>
+      <div id="missing-section"></div>
+    </div>
+  </div>
+
+  <!-- 视图4: 场景回放 -->
+  <div id="view-replay" class="hidden">
+    <div class="card">
+      <h3>场景选择</h3>
+      <div class="form-row">
+        <div><label>场景</label><select id="scenarioSelect"><option value="S1_steady">S1 稳态基线</option><option value="S2_drift">S2 渐进漂移</option><option value="S3_heat">S3 高温快充</option><option value="S4_conflict">S4 多源分歧</option><option value="S5_degraded">S5 证据退化</option></select></div>
+        <div><label>&nbsp;</label><button class="btn" onclick="loadScenario()">加载场景</button></div>
+      </div>
+    </div>
+    <div id="replay-content" class="loading">选择场景后加载</div>
+  </div>
+</div>
+
+<script>
+let currentRunId = null;
+let chartTemp = null, chartVolt = null;
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  ['overview','evolution','evidence','replay'].forEach(v => {
+    document.getElementById('view-' + v).classList.add('hidden');
+  });
+  document.getElementById('view-' + name).classList.remove('hidden');
+  if (name === 'evolution') loadHistory();
+  if (name === 'evidence' && currentRunId) loadEvidence(currentRunId);
+  if (name === 'replay') loadScenario();
+}
+
+async function runAnalyze() {
+  const btn = document.getElementById('analyzeBtn');
+  btn.disabled = true; btn.textContent = '分析中...';
+  document.getElementById('overview-loading').classList.remove('hidden');
+  document.getElementById('overview-content').classList.add('hidden');
+
+  const body = {
+    battery_id: document.getElementById('batteryId').value,
+    location: document.getElementById('location').value,
+    question: document.getElementById('question').value,
+    scenario: document.getElementById('batteryId').value.replace('BAT-','') + '_' + ['steady','drift','heat','conflict','degraded'][['BAT-S1','BAT-S2','BAT-S3','BAT-S4','BAT-S5'].indexOf(document.getElementById('batteryId').value)]
+  };
+
+  try {
+    const resp = await fetch('/api/analyze', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data = await resp.json();
+    currentRunId = data.run_id;
+    renderOverview(data);
+    renderEvidence(data);
+    document.getElementById('overview-loading').classList.add('hidden');
+    document.getElementById('overview-content').classList.remove('hidden');
+  } catch(e) {
+    document.getElementById('overview-loading').textContent = '分析失败: ' + e.message;
+  }
+  btn.disabled = false; btn.textContent = '开始分析';
+}
+
+function renderOverview(data) {
+  const levelMap = {NORMAL:'正常',WATCH:'关注',ALERT:'高危',UNKNOWN:'无法判定'};
+  document.getElementById('stat-risk').textContent = levelMap[data.risk_level] || data.risk_level;
+  document.getElementById('stat-score').textContent = data.score;
+  document.getElementById('stat-confidence').textContent = data.confidence;
+  document.getElementById('stat-evidence').textContent = data.evidence.length;
+  document.getElementById('risk-display').innerHTML = `<span class="risk-badge risk-${data.risk_level}">${levelMap[data.risk_level]}</span> <span style="margin-left:8px;color:var(--text2);font-size:13px;">评分 ${data.score} · 置信度 ${data.confidence}</span>`;
+  document.getElementById('actions-display').innerHTML = data.actions.map(a => `<div class="action-item">${a}</div>`).join('');
+  document.getElementById('explanation-display').textContent = data.explanation || '（LLM 不可用，使用模板解释）';
+  document.getElementById('flags-display').innerHTML = data.data_flags.map(f => `<span class="tag tag-${f}">${f}</span>`).join('');
+}
+
+function renderEvidence(data) {
+  // 工具调用
+  document.getElementById('tool-calls').innerHTML = data.tool_calls.map(tc =>
+    `<div class="tool-call"><span class="tc-seq">#${tc.seq}</span> <strong>${tc.tool}</strong> → ${tc.result_status}${tc.error ? ' · ' + tc.error : ''}</div>`
+  ).join('');
+  // 证据卡片
+  document.getElementById('evidence-list').innerHTML = data.evidence.map(ev => {
+    const dirClass = ev.direction === 'risk_up' ? 'dir-risk_up' : 'dir-neutral';
+    const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
+    return `<div class="evidence-item">
+      <div class="ev-head"><span class="ev-type">${ev.type}</span><span class="ev-dir ${dirClass}">${dirText} · 权重 ${ev.weight}</span></div>
+      <div class="ev-detail">${ev.status !== 'ok' ? '不可用: ' + (ev.payload||'') : (ev.payload||'').substring(0,100)}</div>
+    </div>`;
+  }).join('');
+  // 冲突
+  const conflictDiv = document.getElementById('conflict-section');
+  if (data.conflicts && data.conflicts.length) {
+    conflictDiv.innerHTML = `<div class="card"><h3>证据冲突</h3>${data.conflicts.map(c => `<div class="conflict-box"><strong>冲突:</strong> ${c.note}</div>`).join('')}</div>`;
+  } else { conflictDiv.innerHTML = ''; }
+  // 缺失
+  const missingDiv = document.getElementById('missing-section');
+  if (data.missing && data.missing.length) {
+    missingDiv.innerHTML = `<div class="card"><h3>缺失证据</h3><div class="missing-box">${data.missing.join(', ')}</div></div>`;
+  } else { missingDiv.innerHTML = ''; }
+  document.getElementById('evidence-loading').classList.add('hidden');
+  document.getElementById('evidence-content').classList.remove('hidden');
+}
+
+async function loadHistory() {
+  const bid = document.getElementById('batteryId').value;
+  try {
+    const resp = await fetch(`/api/batteries/${bid}/history?hours=168`);
+    const data = await resp.json();
+    renderCharts(data);
+    renderStats(data);
+  } catch(e) { console.error(e); }
+}
+
+function renderCharts(data) {
+  const labels = data.samples.map(s => s.ts.substring(5,16));
+  const temps = data.samples.map(s => s.temp_c);
+  const irs = data.samples.map(s => s.internal_resistance_mohm);
+  const volts = data.samples.map(s => s.voltage_v);
+  const currents = data.samples.map(s => s.current_a);
+
+  if (chartTemp) chartTemp.destroy();
+  chartTemp = new Chart(document.getElementById('chart-temp'), {
+    type: 'line',
+    data: {labels, datasets: [
+      {label:'温度 (℃)',data:temps,borderColor:'#ef4444',backgroundColor:'rgba(239,68,68,.1)',yAxisID:'y',tension:.3,fill:true},
+      {label:'内阻 (mΩ)',data:irs,borderColor:'#3b82f6',backgroundColor:'rgba(59,130,246,.1)',yAxisID:'y1',tension:.3}
+    ]},
+    options: {responsive:true,maintainAspectRatio:false,scales:{y:{title:{display:true,text:'温度 ℃'}},y1:{position:'right',title:{display:true,text:'内阻 mΩ'},grid:{drawOnChartArea:false}}}}
+  });
+
+  if (chartVolt) chartVolt.destroy();
+  chartVolt = new Chart(document.getElementById('chart-voltage'), {
+    type: 'line',
+    data: {labels, datasets: [
+      {label:'电压 (V)',data:volts,borderColor:'#16a34a',yAxisID:'y',tension:.3},
+      {label:'电流 (A)',data:currents,borderColor:'#d97706',yAxisID:'y1',tension:.3}
+    ]},
+    options: {responsive:true,maintainAspectRatio:false,scales:{y:{title:{display:true,text:'电压 V'}},y1:{position:'right',title:{display:true,text:'电流 A'},grid:{drawOnChartArea:false}}}}
+  });
+}
+
+function renderStats(data) {
+  const tbody = document.querySelector('#stats-table tbody');
+  const stats = data.stats;
+  tbody.innerHTML = [
+    ['数据点', data.count],
+    ['最高温度', stats.temp_max + ' ℃'],
+    ['最低温度', stats.temp_min + ' ℃'],
+    ['平均温度', stats.temp_mean + ' ℃'],
+    ['平均内阻', stats.ir_mean + ' mΩ'],
+    ['平均电压', stats.voltage_mean + ' V'],
+  ].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+}
+
+async function loadScenario() {
+  const sc = document.getElementById('scenarioSelect').value;
+  const bid = 'BAT-' + sc.substring(0,2);
+  document.getElementById('replay-content').classList.remove('hidden');
+  document.getElementById('replay-content').innerHTML = '<div class="loading">加载中...</div>';
+  try {
+    const resp = await fetch(`/api/batteries/${bid}/state`);
+    const state = await resp.json();
+    const histResp = await fetch(`/api/batteries/${bid}/history?hours=168`);
+    const hist = await histResp.json();
+    document.getElementById('replay-content').innerHTML = `
+      <div class="card"><h3>场景: ${sc}</h3>
+      <table><thead><tr><th>字段</th><th>当前值</th></tr></thead>
+      <tbody>
+        <tr><td>电池编号</td><td>${state.battery_id}</td></tr>
+        <tr><td>温度</td><td>${state.temp_c} ℃</td></tr>
+        <tr><td>电压</td><td>${state.voltage_v} V</td></tr>
+        <tr><td>电流</td><td>${state.current_a} A</td></tr>
+        <tr><td>内阻</td><td>${state.internal_resistance_mohm} mΩ</td></tr>
+        <tr><td>SOC</td><td>${state.soc_pct} %</td></tr>
+        <tr><td>环境温度</td><td>${state.ambient_temp_c} ℃</td></tr>
+        <tr><td>充电状态</td><td>${state.charge_state}</td></tr>
+        <tr><td>数据来源</td><td><span class="tag tag-SIMULATED">SIMULATED</span></td></tr>
+      </tbody></table></div>
+      <div class="card"><h3>历史统计 (${hist.count} 点)</h3>
+      <table><thead><tr><th>指标</th><th>值</th></tr></thead>
+      <tbody>
+        <tr><td>最高温度</td><td>${hist.stats.temp_max} ℃</td></tr>
+        <tr><td>最低温度</td><td>${hist.stats.temp_min} ℃</td></tr>
+        <tr><td>平均内阻</td><td>${hist.stats.ir_mean} mΩ</td></tr>
+      </tbody></table></div>`;
+  } catch(e) {
+    document.getElementById('replay-content').innerHTML = '<div class="loading">加载失败: ' + e.message + '</div>';
+  }
+}
+
+// 初始化
+loadHistory();
+</script>
+</body>
+</html>
