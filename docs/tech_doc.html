@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>VoltMate 技术文档</title>
+<style>
+body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;max-width:780px;margin:0 auto;padding:40px;color:#1f2d3d;line-height:1.8;font-size:14px;}
+h1{font-size:24px;color:#0f1e33;border-left:4px solid #3b82f6;padding-left:12px;margin:32px 0 16px;}
+h2{font-size:18px;color:#0f1e33;border-bottom:2px solid #c9d6f3;padding-bottom:6px;margin:24px 0 12px;}
+h3{font-size:15px;color:#0f1e33;margin:18px 0 8px;}
+p{margin:0 0 12px;text-indent:2em;}
+code{background:#eef5ff;padding:2px 6px;border-radius:3px;font-family:Consolas,monospace;font-size:13px;}
+pre{background:#1e293b;color:#e2e8f0;padding:14px;border-radius:8px;overflow-x:auto;font-size:12px;line-height:1.6;}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;}
+th,td{padding:8px 12px;border:1px solid #dbe4ef;text-align:left;}
+th{background:#c9d6f3;color:#0f1e33;}
+ul,ol{padding-left:24px;margin:0 0 12px;}
+li{margin-bottom:6px;}
+.note{background:#e8f0fe;border-left:4px solid #3b82f6;padding:12px 16px;border-radius:8px;margin:12px 0;}
+</style>
+</head>
+<body>
+
+<h1>VoltMate 电池安全官 技术文档</h1>
+<p style="text-indent:0;color:#5b6b80;">传智杯 AI 创新应用挑战赛 | 2026年12月</p>
+
+<h2>一、项目概述</h2>
+<p>VoltMate 是面向社区与校园充电棚的电池安全研判系统。系统不替代 BMS 或消防认定，而是把分散的多源证据（BMS 时序、天气预报、安全规范、模型预测）组织成可追溯的结构化判断与可执行建议。核心创新在于：判断与解释分离、证据冲突显式化、可信降级、run_id 全链路回放。</p>
+
+<h2>二、系统架构</h2>
+<p>系统分为六层：数据层（SQLite + 模拟器）→ 能力层（API/RAG/Tool/ML）→ 证据层（记录/状态/来源）→ 判定层（规则/冲突/降级）→ 解释层（LLM + 一致性校验）→ 视图层（四视图/回放）。</p>
+
+<h3>2.1 技术栈</h3>
+<table>
+<tr><th>层</th><th>技术</th><th>约束</th></tr>
+<tr><td>Web 服务</td><td>Python 3.10+ / FastAPI / Uvicorn</td><td>本机启动</td></tr>
+<tr><td>存储</td><td>SQLite</td><td>文件随项目走</td></tr>
+<tr><td>前端</td><td>HTML + CSS + JS + Chart.js</td><td>无框架依赖</td></tr>
+<tr><td>大模型</td><td>OpenAI 兼容接口</td><td>模型名走环境变量</td></tr>
+<tr><td>检索</td><td>本地切片 + 余弦相似度</td><td>不依赖外部向量数据库</td></tr>
+<tr><td>ML</td><td>pandas / scikit-learn</td><td>传统模型可解释可复现</td></tr>
+<tr><td>天气</td><td>Open-Meteo 免费 API</td><td>无需 API Key</td></tr>
+</table>
+
+<h2>三、能力链 B01-B08</h2>
+
+<h3>B01 上下文感知 LLM</h3>
+<p>把"当前状态 + 用户问题"送入 LLM 上下文。同题 A/B 验证：只改电池状态，AI 回答合理变化。失败验证：错误 Key 或断网时页面明确失败。</p>
+
+<h3>B02 数据记忆</h3>
+<p>SQLite 持久化，30 分钟一个点，7 天共 336 点。程序重启后旧记录仍在。字段：battery_id, ts, voltage_v, current_a, temp_c, internal_resistance_mohm, soc_pct, ambient_temp_c, charge_state, source_type, sim_scenario。</p>
+
+<h3>B03 网络服务</h3>
+<p>接入 Open-Meteo 天气 API，归一化 weather_evidence：location, analysis_time, forecast_time, temp_max, temp_min, precip_probability, warning, provider, retrieved_at。改变城市验证结果变化，制造超时/429 验证失败可见。</p>
+
+<h3>B04 知识增强（RAG）</h3>
+<p>知识库含 GB 43854-2024、GB 17761-2024、充电安全指南。按段落切片，保留 source_id/section。先检索 Top-K 人工检查，再基于命中片段回答并给引用。资料不足时明确"无来源结果"。</p>
+
+<h3>B05 工具智能体</h3>
+<p>4 个标准工具：get_battery_state, get_battery_history, get_weather_forecast, search_battery_knowledge。统一返回外壳 status/source/time/data/error。单工具与多工具两类任务，调用顺序不同。日志记录 tool/args/result/sequence。</p>
+
+<h3>B06 机器学习闭环</h3>
+<p>复用 B02 数据，最近 6 点为输入窗口，预测未来 2-4 点的 next_window_risk（NORMAL/WATCH）。特征 11 个：temp_current, temp_mean_6h, temp_rise, temp_slope, voltage_mean, voltage_std, current_mean, ir_current, ir_delta, soc, ambient_temp。按时间切分（前 5 天训练，后 2 天测试），朴素基线对照，混淆矩阵 + F1 + 召回率，保存/重载，model_version 标记 MODEL_OUTPUT。</p>
+
+<h3>B07 系统组装</h3>
+<p>证据记录器 + 判定引擎 + LLM 解释。判定引擎为确定性规则，LLM 只做解释且必须引用 evidence_id。一致性校验：LLM 解释与判定不一致时回退模板。四视图：状态总览、状态演化、证据空间、场景回放。</p>
+
+<h3>B08 系统验证</h3>
+<p>冻结 app 版本、模型版本、数据集快照。S1-S5 逐场景重放，单变量 A/B 对照，主动制造失败，10 条回归用例。提交物：源码仓库、README、技术文档、演示视频。</p>
+
+<h2>四、证据与判定模型</h2>
+
+<h3>4.1 证据类型</h3>
+<table>
+<tr><th>类型</th><th>来源</th><th>方向</th><th>状态</th></tr>
+<tr><td>BMS_STATE</td><td>SQLite 当前样本</td><td>升/降/中性</td><td>ok/unavailable</td></tr>
+<tr><td>BMS_HISTORY</td><td>24h/7d 窗口</td><td>升/降/中性</td><td>ok/unavailable</td></tr>
+<tr><td>WEATHER</td><td>Open-Meteo</td><td>升/降/中性</td><td>ok/unavailable/error</td></tr>
+<tr><td>KNOWLEDGE</td><td>RAG 检索</td><td>升/降/中性</td><td>ok/unavailable</td></tr>
+<tr><td>MODEL_PREDICTION</td><td>B06 模型</td><td>升/降/中性</td><td>ok/error</td></tr>
+</table>
+
+<h3>4.2 评分规则</h3>
+<table>
+<tr><th>条件</th><th>加分</th></tr>
+<tr><td>当前温度 ≥45℃</td><td>+2</td></tr>
+<tr><td>10 分钟温升 ≥3℃</td><td>+2</td></tr>
+<tr><td>内阻较 7 天基线上升 ≥30%</td><td>+2</td></tr>
+<tr><td>24h 电压标准差 ≥0.20V</td><td>+1</td></tr>
+<tr><td>充电桩电流超额定 1.2 倍</td><td>+2</td></tr>
+<tr><td>高温预警 ≥37℃</td><td>+1</td></tr>
+<tr><td>知识库命中停充条款</td><td>+2</td></tr>
+<tr><td>模型预测 WATCH</td><td>+1</td></tr>
+</table>
+<p>分级：0-2 正常，3-4 关注，≥5 高危。硬红线：温度≥55℃、10分钟温升≥5℃、冒烟异味 → 直接高危。</p>
+
+<h3>4.3 冲突与降级</h3>
+<p>冲突：BMS 正常但另有 ≥2 条独立证据指向风险 → conflict_flag，至少 WATCH。降级：BMS 不可用且无历史 → UNKNOWN；部分缺失 → confidence 降为 low；知识无覆盖 → 明确"资料不足"。</p>
+
+<h2>五、S1-S5 场景</h2>
+<table>
+<tr><th>场景</th><th>数据设定</th><th>预期判定</th></tr>
+<tr><td>S1 稳态</td><td>26-32℃, 38-42mΩ, 温升<0.5℃/10min</td><td>NORMAL</td></tr>
+<tr><td>S2 漂移</td><td>内阻 42→68mΩ, 温度 38→44℃</td><td>WATCH</td></tr>
+<tr><td>S3 高温快充</td><td>38℃环境, 3A快充, 峰值46℃</td><td>WATCH</td></tr>
+<tr><td>S4 多源分歧</td><td>BMS正常但充电桩6.8A尖峰+报修</td><td>WATCH+冲突</td></tr>
+<tr><td>S5 证据退化</td><td>BMS掉线35%数据缺失</td><td>UNKNOWN</td></tr>
+</table>
+
+<h2>六、LLM 边界</h2>
+<div class="note">LLM 不参与风险分级，只负责解释。解释中每条事实必须对应 evidence_id。不得修改 risk_level，不得补造数值，不得把"无法判定"说成"正常"。生成后做一致性校验，不一致回退模板。</div>
+
+<h2>七、合规声明</h2>
+<ul>
+<li>全部电池数据为 SIMULATED 模拟数据，不采集真实车主信息</li>
+<li>不做远程断电或车辆控制，只输出研判与建议</li>
+<li>不替代消防、质检或厂家售后结论</li>
+<li>LLM API Key 通过环境变量配置，不写死在代码中</li>
+<li>知识库引用可回溯到原文位置</li>
+</ul>
+
+<h2>八、API 接口</h2>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th></tr>
+<tr><td>GET</td><td>/api/batteries/{id}/state</td><td>当前状态</td></tr>
+<tr><td>GET</td><td>/api/batteries/{id}/history</td><td>历史数据</td></tr>
+<tr><td>GET</td><td>/api/weather</td><td>天气预报</td></tr>
+<tr><td>GET</td><td>/api/knowledge/search</td><td>知识检索</td></tr>
+<tr><td>POST</td><td>/api/tools/call</td><td>执行工具</td></tr>
+<tr><td>POST</td><td>/api/model/train</td><td>训练模型</td></tr>
+<tr><td>GET</td><td>/api/model/predict</td><td>模型推理</td></tr>
+<tr><td>POST</td><td>/api/analyze</td><td>完整分析</td></tr>
+<tr><td>GET</td><td>/api/runs/{run_id}</td><td>回放</td></tr>
+</table>
+
+<h2>九、模型评估</h2>
+<p>B06 模型使用 RandomForestClassifier，50棵树，最大深度5。训练集/测试集按时间切分（前5天/后2天）。标签由未来窗口透明规则生成：未来最高温≥45℃、或温升≥3℃/10min、或内阻上升≥10% → WATCH。</p>
+<p>防泄漏约束：未来窗口原始值、sim_scenario、label_source、天气数据均不进入基础特征。测试集不参与训练或调参。</p>
+
+<h2>十、部署与复现</h2>
+<pre>pip install -r requirements.txt
+cp .env.example .env  # 填入 LLM_API_KEY (可选)
+python data/init_db.py
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+# 浏览器打开 http://localhost:8000
+# 回归测试: python tests/test_regression.py</pre>
+
+</body>
+</html>
