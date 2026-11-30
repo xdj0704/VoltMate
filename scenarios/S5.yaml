@@ -1,0 +1,13 @@
+# S5 证据退化场景配置
+scenario: S5_degraded
+battery_id: BAT-S5
+description: BMS 掉线 40 分钟; 充电桩无该时段数据; 知识库无该型号; 仅剩一条历史温度记录
+expected_risk_level: UNKNOWN
+expected_score_range: [0, 2]
+verification_points:
+  - 断网/空结果/无引用三种失败都可见
+  - 降级文案不伪装成功
+data_characteristics:
+  missing_ratio: 0.35
+  bms_offline_min: 40
+  evidence_sources_available: 1

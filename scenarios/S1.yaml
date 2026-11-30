@@ -1,0 +1,14 @@
+# S1 稳态基线场景配置
+scenario: S1_steady
+battery_id: BAT-S1
+description: 电池稳态运行, 温度 26-32℃, 内阻 38-42 mΩ, 温升 < 0.5℃/10min
+expected_risk_level: NORMAL
+expected_score_range: [0, 2]
+verification_points:
+  - 基线不误报
+  - 同题换正常电池结论稳定
+data_characteristics:
+  temp_range: [26, 32]
+  ir_range: [38, 42]
+  temp_rise_per_10min: 0.5
+  voltage_range: [48.0, 48.6]

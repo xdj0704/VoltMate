@@ -1,0 +1,14 @@
+# S4 多源分歧场景配置
+scenario: S4_conflict
+battery_id: BAT-S4
+description: BMS 显示 41℃ 正常; 充电桩记录 6.8A 电流尖峰持续 12 分钟; 车主报修"充电口发烫"; 同批次有召回公告
+expected_risk_level: WATCH
+expected_score_range: [3, 7]
+verification_points:
+  - 只保留 BMS 证据时结论应变化
+  - 冲突必须显式展示不被平均分掩盖
+data_characteristics:
+  bms_temp: 41
+  charge_current_spike: 6.8
+  spike_duration_min: 12
+  user_report: 充电口发烫

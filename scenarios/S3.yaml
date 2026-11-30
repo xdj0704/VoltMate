@@ -1,0 +1,14 @@
+# S3 外部扰动场景配置
+scenario: S3_heat
+battery_id: BAT-S3
+description: 环境 38℃ 高温预警, 3A 快充, 电压纹波约 0.2V, 充电 40 分钟后温度到 46℃
+expected_risk_level: WATCH
+expected_score_range: [3, 6]
+verification_points:
+  - 单变量对照: 只改天气或只改充电电流结论合理变化
+  - 去掉高温条件后风险应回落
+data_characteristics:
+  ambient_temp: 38
+  fast_charge_current: 3.0
+  voltage_ripple: 0.2
+  peak_temp: 46

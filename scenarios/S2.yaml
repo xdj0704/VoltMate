@@ -1,0 +1,15 @@
+# S2 渐进漂移场景配置
+scenario: S2_drift
+battery_id: BAT-S2
+description: 内阻 5 天内从 42 升到 68 mΩ, 峰值温度由 38 升到 44℃, 温升斜率约 1.2℃/10min
+expected_risk_level: WATCH
+expected_score_range: [3, 5]
+verification_points:
+  - 只改历史窗口结论随历史变化
+  - 证据能回到具体时间点
+data_characteristics:
+  ir_start: 42
+  ir_end: 68
+  temp_start: 38
+  temp_end: 44
+  temp_slope_per_10min: 1.2
