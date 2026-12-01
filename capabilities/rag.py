@@ -19,6 +19,7 @@ def _load_chunks():
         ("gb43854.md", "GB 43854-2024 锂离子蓄电池安全技术规范"),
         ("gb17761.md", "GB 17761-2024 电动自行车安全技术规范"),
         ("charging_safety.md", "电动自行车充电安全实用指南"),
+        ("battery_specs.md", "48V 13S5P 锂离子电池技术参数"),
     ]
     for fname, source_title in files:
         fpath = os.path.join(KNOWLEDGE_DIR, fname)
