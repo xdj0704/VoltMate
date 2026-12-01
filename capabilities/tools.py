@@ -1,9 +1,10 @@
 """
 B05: 工具智能体 - 工具定义与调用闭环
-4 个标准工具 + 统一返回外壳
+6 个标准工具 + 统一返回外壳
 """
 from datetime import datetime, timezone, timedelta
 from data.init_db import get_db
+from data.evidence_sources import get_db as get_evidence_db
 from capabilities.weather import get_weather_forecast
 from capabilities.rag import search_knowledge
 
@@ -69,6 +70,29 @@ TOOL_DEFINITIONS = [
             },
             "required": ["query"]
         }
+    },
+    {
+        "name": "get_charge_pile_data",
+        "description": "获取指定电池的充电桩日志 (电流、温度、异常类型), 用于检测电流尖峰或充电口过热",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "battery_id": {"type": "string"},
+                "hours": {"type": "integer", "minimum": 1, "maximum": 168}
+            },
+            "required": ["battery_id", "hours"]
+        }
+    },
+    {
+        "name": "get_user_reports",
+        "description": "获取指定电池的用户报修工单 (发烫、异味、鼓包等现场描述), 用于多源证据交叉验证",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "battery_id": {"type": "string"}
+            },
+            "required": ["battery_id"]
+        }
     }
 ]
 
@@ -84,6 +108,10 @@ async def execute_tool(name, arguments):
         return await _tool_weather(arguments)
     elif name == "search_battery_knowledge":
         return await _tool_knowledge(arguments)
+    elif name == "get_charge_pile_data":
+        return await _tool_charge_pile(arguments)
+    elif name == "get_user_reports":
+        return await _tool_user_reports(arguments)
     else:
         return _envelope("error", "unknown", None, f"未知工具: {name}")
 
@@ -150,6 +178,56 @@ async def _tool_knowledge(args):
         None, result.get("retrieved_at"),
         query=query, top_k=result.get("top_k", 0)
     )
+
+
+async def _tool_charge_pile(args):
+    bid = args.get("battery_id", "BAT-S4")
+    hours = args.get("hours", 24)
+    conn = get_evidence_db()
+    rows = conn.execute(
+        """SELECT * FROM charge_pile_logs WHERE battery_id=? AND ts >= datetime('now', ?)
+           ORDER BY ts ASC""",
+        (bid, f"-{hours} hours")
+    ).fetchall()
+    conn.close()
+    if not rows:
+        return _envelope("unavailable", "charge_pile_logs", None, f"无充电桩数据: {bid}")
+    samples = [dict(r) for r in rows]
+    currents = [s["current_a"] for s in samples]
+    pile_temps = [s["pile_temp_c"] for s in samples]
+    anomalies = [s for s in samples if s["anomaly_type"]]
+    has_spike = any(s["anomaly_type"] == "current_spike" for s in samples)
+    return _envelope("ok", "charge_pile_logs", {
+        "count": len(samples),
+        "samples": samples[-10:],
+        "current_max": max(currents) if currents else 0,
+        "current_mean": round(sum(currents) / len(currents), 3) if currents else 0,
+        "pile_temp_max": max(pile_temps) if pile_temps else 0,
+        "has_current_spike": has_spike,
+        "anomaly_count": len(anomalies),
+        "window": f"最近 {hours} 小时",
+    })
+
+
+async def _tool_user_reports(args):
+    bid = args.get("battery_id", "BAT-S4")
+    conn = get_evidence_db()
+    rows = conn.execute(
+        "SELECT * FROM user_reports WHERE battery_id=? ORDER BY ts DESC",
+        (bid,)
+    ).fetchall()
+    conn.close()
+    if not rows:
+        return _envelope("unavailable", "user_reports", None, f"无报修记录: {bid}")
+    reports = [dict(r) for r in rows]
+    risk_signals = [r["risk_signal"] for r in reports]
+    has_overheat = any("overheat" in s or "smell" in s for s in risk_signals)
+    return _envelope("ok", "user_reports", {
+        "count": len(reports),
+        "reports": reports,
+        "has_overheat_report": has_overheat,
+        "risk_signals": risk_signals,
+    })
 
 
 def _std(values):

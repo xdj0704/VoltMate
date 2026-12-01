@@ -18,6 +18,7 @@ from pydantic import BaseModel
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from data.init_db import get_db, init_database
+from data.evidence_sources import init_evidence_sources
 from capabilities.tools import execute_tool, TOOL_DEFINITIONS
 from capabilities.model import train_and_evaluate, predict_next_window_risk
 from evidence.recorder import EvidenceRecorder, judge, explain_with_llm, APP_VERSION
@@ -29,6 +30,7 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_database()
+    init_evidence_sources()
     yield
 
 
@@ -42,6 +44,7 @@ class AnalyzeRequest(BaseModel):
     location: str = "南京"
     question: str = "这块电池现在还能继续充电吗？"
     scenario: str = "S2_drift"
+    use_llm_agent: bool = True  # True=LLM自主编排, False=固定顺序
 
 
 # ===== B01/B02: 状态与历史 =====
@@ -145,24 +148,28 @@ async def analyze(req: AnalyzeRequest):
     recorder = EvidenceRecorder(run_id)
     analysis_time = datetime.now(CST).isoformat()
 
-    # 调用工具 (LLM 决策调用顺序, 这里按固定顺序演示)
-    # Tool 1: 当前状态
-    r1 = await execute_tool("get_battery_state", {"battery_id": req.battery_id})
-    await recorder.record_tool_call("get_battery_state", {"battery_id": req.battery_id}, r1)
+    if req.use_llm_agent:
+        # LLM 自主编排工具调用
+        tool_plan = await _llm_plan_tools(req.question, req.battery_id, req.location)
+    else:
+        # 固定顺序 (回退)
+        tool_plan = [
+            ("get_battery_state", {"battery_id": req.battery_id}),
+            ("get_battery_history", {"battery_id": req.battery_id, "hours": 24}),
+            ("get_weather_forecast", {"location": req.location}),
+            ("search_battery_knowledge", {"query": req.question, "top_k": 5}),
+            ("get_charge_pile_data", {"battery_id": req.battery_id, "hours": 24}),
+            ("get_user_reports", {"battery_id": req.battery_id}),
+        ]
 
-    # Tool 2: 历史
-    r2 = await execute_tool("get_battery_history", {"battery_id": req.battery_id, "hours": 24})
-    await recorder.record_tool_call("get_battery_history", {"battery_id": req.battery_id, "hours": 24}, r2)
+    # 执行工具调用
+    tool_results = {}
+    for tool_name, args in tool_plan:
+        result = await execute_tool(tool_name, args)
+        await recorder.record_tool_call(tool_name, args, result)
+        tool_results[tool_name] = result
 
-    # Tool 3: 天气
-    r3 = await execute_tool("get_weather_forecast", {"location": req.location})
-    await recorder.record_tool_call("get_weather_forecast", {"location": req.location}, r3)
-
-    # Tool 4: 知识
-    r4 = await execute_tool("search_battery_knowledge", {"query": req.question, "top_k": 5})
-    await recorder.record_tool_call("search_battery_knowledge", {"query": req.question, "top_k": 5}, r4)
-
-    # Tool 5: 模型预测
+    # 模型预测
     r5 = predict_next_window_risk(req.battery_id)
     if r5.get("status") == "ok":
         recorder.evidence.append({
@@ -213,9 +220,261 @@ async def analyze(req: AnalyzeRequest):
         "explanation": explanation,
         "evidence": recorder.evidence,
         "tool_calls": recorder.tool_calls,
+        "tool_plan": [t[0] for t in tool_plan],
         "app_version": APP_VERSION,
         "model_version": r5.get("model_version", "unknown"),
         "data_flags": ["SIMULATED", "DERIVED_LABEL", "MODEL_OUTPUT"],
+    }
+
+
+# ===== #1 LLM 工具编排: LLM 自主决定调用哪些工具 =====
+async def _llm_plan_tools(question, battery_id, location):
+    """
+    LLM 根据问题自主决定调用哪些工具、什么顺序
+    无 LLM Key 时回退到固定顺序
+    """
+    from evidence.recorder import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+
+    if not LLM_API_KEY or LLM_API_KEY == "your-api-key-here":
+        # 回退: 固定顺序
+        return [
+            ("get_battery_state", {"battery_id": battery_id}),
+            ("get_battery_history", {"battery_id": battery_id, "hours": 24}),
+            ("get_charge_pile_data", {"battery_id": battery_id, "hours": 24}),
+            ("get_user_reports", {"battery_id": battery_id}),
+            ("get_weather_forecast", {"location": location}),
+            ("search_battery_knowledge", {"query": question, "top_k": 5}),
+        ]
+
+    import httpx
+    tool_desc = json.dumps(TOOL_DEFINITIONS, ensure_ascii=False, indent=2)
+    prompt = f"""你是 VoltMate 电池安全官的工具编排器。
+用户问题: {question}
+
+可用工具:
+{tool_desc}
+
+请决定需要调用哪些工具来分析这个问题。
+只返回 JSON 数组, 每个元素是 {{"name": "工具名", "arguments": {{}}}}。
+按需选择, 不需要全部调用, 最多 6 个。"""
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(
+                f"{LLM_BASE_URL}/chat/completions",
+                headers={"Authorization": f"Bearer {LLM_API_KEY}"},
+                json={
+                    "model": LLM_MODEL,
+                    "messages": [{"role": "system", "content": "你是工具编排器, 只返回JSON数组。"},
+                                 {"role": "user", "content": prompt}],
+                    "max_tokens": 500,
+                    "temperature": 0.2,
+                }
+            )
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            # 解析 JSON
+            content = content.strip()
+            if content.startswith("```"):
+                content = content.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+            plan = json.loads(content)
+            # 验证工具名
+            valid_names = {t["name"] for t in TOOL_DEFINITIONS}
+            result = []
+            for item in plan:
+                name = item.get("name", "")
+                args = item.get("arguments", {})
+                if name in valid_names:
+                    result.append((name, args))
+            return result if result else [
+                ("get_battery_state", {"battery_id": battery_id}),
+                ("get_battery_history", {"battery_id": battery_id, "hours": 24}),
+            ]
+    except Exception:
+        # LLM 调用失败, 回退
+        return [
+            ("get_battery_state", {"battery_id": battery_id}),
+            ("get_battery_history", {"battery_id": battery_id, "hours": 24}),
+            ("get_charge_pile_data", {"battery_id": battery_id, "hours": 24}),
+            ("get_user_reports", {"battery_id": battery_id}),
+            ("get_weather_forecast", {"location": location}),
+            ("search_battery_knowledge", {"query": question, "top_k": 5}),
+        ]
+
+
+# ===== #2 交互式证据冲突探索器: 调整权重实时看结论变化 =====
+class WeightAdjustRequest(BaseModel):
+    run_id: str
+    adjustments: dict  # {"EV-001": 3, "EV-003": 0}  evidence_id -> new_weight
+
+
+@app.post("/api/evidence/explore")
+async def explore_evidence(req: WeightAdjustRequest):
+    """调整证据权重, 重新判定, 返回变化对比"""
+    conn = get_db()
+    evs = conn.execute("SELECT * FROM evidence_records WHERE run_id=?", (req.run_id,)).fetchall()
+    j = conn.execute("SELECT * FROM judgments WHERE run_id=?", (req.run_id,)).fetchone()
+    conn.close()
+    if not evs:
+        raise HTTPException(404, "未找到 run")
+
+    evidence = [dict(e) for e in evs]
+    for ev in evidence:
+        if "payload_json" in ev:
+            ev["payload"] = ev.pop("payload_json")
+        if ev["evidence_id"] in req.adjustments:
+            ev["weight"] = req.adjustments[ev["evidence_id"]]
+
+    # 重新判定
+    new_judgment = judge(evidence)
+    old_judgment = json.loads(j["judgment_json"]) if j else {}
+
+    return {
+        "run_id": req.run_id,
+        "old_risk_level": old_judgment.get("risk_level", "?"),
+        "new_risk_level": new_judgment["risk_level"],
+        "old_score": old_judgment.get("score", 0),
+        "new_score": new_judgment["score"],
+        "changed": old_judgment.get("risk_level") != new_judgment["risk_level"],
+        "reasons": new_judgment["reasons"],
+        "actions": new_judgment["actions"],
+        "evidence": evidence,
+    }
+
+
+# ===== #3 反事实分析: "如果温度只有40℃呢？" =====
+class CounterfactualRequest(BaseModel):
+    run_id: str
+    modifications: dict  # {"get_battery_state": {"temp_c": 40}}  tool_name -> field overrides
+
+
+@app.post("/api/counterfactual")
+async def counterfactual(req: CounterfactualRequest):
+    """修改证据参数, 重算判定, 展示哪条证据是关键"""
+    conn = get_db()
+    evs = conn.execute("SELECT * FROM evidence_records WHERE run_id=?", (req.run_id,)).fetchall()
+    conn.close()
+    if not evs:
+        raise HTTPException(404, "未找到 run")
+
+    evidence = []
+    for e in evs:
+        ev = dict(e)
+        if "payload_json" in ev:
+            ev["payload"] = ev.pop("payload_json")
+        payload = json.loads(ev["payload"]) if ev["payload"] else {}
+        # 应用修改
+        tool_name = ev["type"]
+        if tool_name in req.modifications:
+            for k, v in req.modifications[tool_name].items():
+                payload[k] = v
+        ev["payload"] = json.dumps(payload, ensure_ascii=False)
+        # 重新判定方向
+        if ev["status"] == "ok":
+            if tool_name == "get_battery_state":
+                temp = payload.get("temp_c", 0)
+                ir = payload.get("internal_resistance_mohm", 0)
+                ev["direction"] = "risk_up" if (temp >= 45 or ir >= 60) else ("risk_up" if (temp >= 40 or ir >= 50) else "neutral")
+                ev["weight"] = 2 if (temp >= 45 or ir >= 60) else (1 if (temp >= 40 or ir >= 50) else 0)
+        evidence.append(ev)
+
+    new_judgment = judge(evidence)
+
+    # 找出关键差异: 哪条证据的修改导致了结论变化
+    conn = get_db()
+    j = conn.execute("SELECT * FROM judgments WHERE run_id=?", (req.run_id,)).fetchone()
+    conn.close()
+    old_judgment = json.loads(j["judgment_json"]) if j else {}
+    old_level = old_judgment.get("risk_level", "?")
+    new_level = new_judgment["risk_level"]
+
+    # 找出权重变化最大的证据
+    key_evidence = []
+    for ev in evidence:
+        if ev["direction"] == "risk_up":
+            key_evidence.append({
+                "evidence_id": ev["evidence_id"],
+                "type": ev["type"],
+                "weight": ev["weight"],
+                "detail": json.loads(ev["payload"]) if ev["payload"] else {},
+            })
+
+    return {
+        "run_id": req.run_id,
+        "old_risk_level": old_level,
+        "new_risk_level": new_level,
+        "old_score": old_judgment.get("score", 0),
+        "new_score": new_judgment["score"],
+        "changed": old_level != new_level,
+        "key_evidence": key_evidence,
+        "reasons": new_judgment["reasons"],
+        "actions": new_judgment["actions"],
+        "modifications_applied": req.modifications,
+    }
+
+
+# ===== #5 场景自动验证: 自动跑 S1-S5 断言风险等级 =====
+@app.get("/api/validate/scenarios")
+async def validate_scenarios():
+    """自动跑 S1-S5, 断言风险等级, 生成验证报告"""
+    import yaml
+    scenario_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "scenarios")
+    results = []
+
+    for i in range(1, 6):
+        ypath = os.path.join(scenario_dir, f"S{i}.yaml")
+        if not os.path.exists(ypath):
+            continue
+        with open(ypath, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+
+        bid = cfg["battery_id"]
+        expected = cfg["expected_risk_level"]
+        # S5 用不存在的电池触发 UNKNOWN
+        if cfg["scenario"] == "S5_degraded":
+            bid = "BAT-NONEXIST"
+
+        # 跑分析
+        recorder = EvidenceRecorder(f"VALIDATE-S{i}")
+        r1 = await execute_tool("get_battery_state", {"battery_id": bid})
+        await recorder.record_tool_call("get_battery_state", {"battery_id": bid}, r1)
+        r2 = await execute_tool("get_battery_history", {"battery_id": bid, "hours": 24})
+        await recorder.record_tool_call("get_battery_history", {"battery_id": bid, "hours": 24}, r2)
+        r3 = await execute_tool("get_charge_pile_data", {"battery_id": bid, "hours": 24})
+        await recorder.record_tool_call("get_charge_pile_data", {"battery_id": bid, "hours": 24}, r3)
+        r4 = await execute_tool("get_user_reports", {"battery_id": bid})
+        await recorder.record_tool_call("get_user_reports", {"battery_id": bid}, r4)
+        r5 = predict_next_window_risk(bid)
+
+        j = judge(recorder.evidence, r5 if r5.get("status") == "ok" else None)
+        # 严重度排序: NORMAL(0) < WATCH(1) < ALERT(2), UNKNOWN 特殊
+        sev = {"NORMAL": 0, "WATCH": 1, "ALERT": 2}
+        exp_sev = sev.get(expected, -1)
+        act_sev = sev.get(j["risk_level"], -1)
+        # 通过条件: 实际严重度 >= 预期 (更保守也算通过), 或 UNKNOWN 匹配
+        if expected == "UNKNOWN":
+            passed = j["risk_level"] == "UNKNOWN"
+        else:
+            passed = act_sev >= exp_sev
+
+        results.append({
+            "scenario": cfg["scenario"],
+            "battery_id": bid,
+            "expected": expected,
+            "actual": j["risk_level"],
+            "score": j["score"],
+            "passed": passed,
+            "evidence_count": len(recorder.evidence),
+            "conflicts": len(j.get("conflicts", [])),
+            "missing": j.get("missing", []),
+        })
+
+    all_passed = all(r["passed"] for r in results)
+    return {
+        "total": len(results),
+        "passed": sum(1 for r in results if r["passed"]),
+        "all_passed": all_passed,
+        "results": results,
     }
 
 

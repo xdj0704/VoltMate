@@ -73,7 +73,10 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
     <div class="tab active" onclick="switchTab('overview')">状态总览</div>
     <div class="tab" onclick="switchTab('evolution')">状态演化</div>
     <div class="tab" onclick="switchTab('evidence')">证据空间</div>
+    <div class="tab" onclick="switchTab('explore')">证据探索</div>
+    <div class="tab" onclick="switchTab('counterfactual')">反事实分析</div>
     <div class="tab" onclick="switchTab('replay')">场景回放</div>
+    <div class="tab" onclick="switchTab('validate')">场景验证</div>
   </div>
 
   <!-- 分析请求 -->
@@ -84,6 +87,7 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
       <div><label>城市</label><select id="location"><option>南京</option><option>苏州</option><option>上海</option></select></div>
       <div style="flex:1;min-width:200px"><label>问题</label><input id="question" value="这块电池现在还能继续充电吗？" style="width:100%"></div>
       <div><label>&nbsp;</label><button class="btn" id="analyzeBtn" onclick="runAnalyze()">开始分析</button></div>
+      <div><label>LLM编排</label><select id="llmMode"><option value="true">LLM自主</option><option value="false">固定顺序</option></select></div>
     </div>
     <div class="note">数据标识：<span class="tag tag-SIMULATED">SIMULATED</span><span class="tag tag-PUBLIC">PUBLIC</span><span class="tag tag-MODEL_OUTPUT">MODEL_OUTPUT</span><span class="tag tag-DERIVED_LABEL">DERIVED_LABEL</span> · 全部为模拟数据，不采集个人信息</div>
   </div>
@@ -161,6 +165,50 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
     </div>
     <div id="replay-content" class="loading">选择场景后加载</div>
   </div>
+
+  <!-- 视图5: 证据探索 (交互式权重调整) -->
+  <div id="view-explore" class="hidden">
+    <div id="explore-loading" class="loading">先发起分析, 然后拖动权重滑块看结论变化</div>
+    <div id="explore-content" class="hidden">
+      <div class="card">
+        <h3>证据权重探索器</h3>
+        <p style="font-size:13px;color:var(--text2);margin-bottom:12px;">拖动滑块调整证据权重, 实时查看风险等级和评分变化</p>
+        <div id="weight-sliders"></div>
+        <div style="margin-top:16px;">
+          <button class="btn" onclick="exploreWeights()">重新判定</button>
+        </div>
+      </div>
+      <div id="explore-result"></div>
+    </div>
+  </div>
+
+  <!-- 视图6: 反事实分析 -->
+  <div id="view-counterfactual" class="hidden">
+    <div id="cf-loading" class="loading">先发起分析, 然后输入假设条件</div>
+    <div id="cf-content" class="hidden">
+      <div class="card">
+        <h3>反事实分析: "如果...会怎样？"</h3>
+        <p style="font-size:13px;color:var(--text2);margin-bottom:12px;">修改证据参数, 重算判定, 看哪条证据是关键</p>
+        <div class="form-row">
+          <div><label>假设温度 (℃)</label><input id="cf-temp" type="number" value="40" style="width:100px"></div>
+          <div><label>假设内阻 (mΩ)</label><input id="cf-ir" type="number" value="45" style="width:100px"></div>
+          <div><label>假设充电桩电流 (A)</label><input id="cf-current" type="number" value="2.0" style="width:100px"></div>
+          <div><label>&nbsp;</label><button class="btn" onclick="runCounterfactual()">运行反事实</button></div>
+        </div>
+      </div>
+      <div id="cf-result"></div>
+    </div>
+  </div>
+
+  <!-- 视图7: 场景自动验证 -->
+  <div id="view-validate" class="hidden">
+    <div class="card">
+      <h3>S1-S5 场景自动验证</h3>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:12px;">自动跑 5 个场景, 断言风险等级, 生成验证报告</p>
+      <button class="btn" onclick="runValidation()">开始验证</button>
+    </div>
+    <div id="validate-result" class="loading">点击"开始验证"</div>
+  </div>
 </div>
 
 <script>
@@ -171,12 +219,14 @@ let chartTemp = null, chartVolt = null;
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   event.target.classList.add('active');
-  ['overview','evolution','evidence','replay'].forEach(v => {
+  ['overview','evolution','evidence','explore','counterfactual','replay','validate'].forEach(v => {
     document.getElementById('view-' + v).classList.add('hidden');
   });
   document.getElementById('view-' + name).classList.remove('hidden');
   if (name === 'evolution') loadHistory();
   if (name === 'evidence' && lastAnalyzeData) renderEvidence(lastAnalyzeData);
+  if (name === 'explore' && lastAnalyzeData) renderWeightSliders(lastAnalyzeData);
+  if (name === 'counterfactual' && lastAnalyzeData) {} // ready
   if (name === 'replay') loadScenario();
 }
 
@@ -190,7 +240,8 @@ async function runAnalyze() {
     battery_id: document.getElementById('batteryId').value,
     location: document.getElementById('location').value,
     question: document.getElementById('question').value,
-    scenario: document.getElementById('batteryId').value.replace('BAT-','') + '_' + ['steady','drift','heat','conflict','degraded'][['BAT-S1','BAT-S2','BAT-S3','BAT-S4','BAT-S5'].indexOf(document.getElementById('batteryId').value)]
+    scenario: document.getElementById('batteryId').value.replace('BAT-','') + '_' + ['steady','drift','heat','conflict','degraded'][['BAT-S1','BAT-S2','BAT-S3','BAT-S4','BAT-S5'].indexOf(document.getElementById('batteryId').value)],
+    use_llm_agent: document.getElementById('llmMode').value === 'true'
   };
 
   try {
@@ -333,6 +384,125 @@ async function loadScenario() {
   } catch(e) {
     document.getElementById('replay-content').innerHTML = '<div class="loading">加载失败: ' + e.message + '</div>';
   }
+}
+
+// ===== 证据探索: 权重滑块 =====
+function renderWeightSliders(data) {
+  const container = document.getElementById('weight-sliders');
+  const evs = data.evidence.filter(e => e.status === 'ok');
+  container.innerHTML = evs.map(ev => {
+    const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
+    const dirClass = ev.direction === 'risk_up' ? 'dir-risk_up' : 'dir-neutral';
+    return `<div style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+        <span style="font-size:13px;font-weight:600;">${ev.type} <span class="evidence-item"><span class="ev-dir ${dirClass}" style="font-size:11px;">${dirText}</span></span></span>
+        <span style="font-size:13px;font-weight:700;color:var(--accent);" id="w-${ev.evidence_id}">权重 ${ev.weight}</span>
+      </div>
+      <input type="range" min="0" max="4" step="1" value="${ev.weight}" 
+        oninput="document.getElementById('w-${ev.evidence_id}').textContent='权重 '+this.value"
+        id="slider-${ev.evidence_id}" style="width:100%;">
+    </div>`;
+  }).join('');
+  document.getElementById('explore-loading').classList.add('hidden');
+  document.getElementById('explore-content').classList.remove('hidden');
+}
+
+async function exploreWeights() {
+  if (!currentRunId) return;
+  const adjustments = {};
+  document.querySelectorAll('input[type=range]').forEach(s => {
+    const eid = s.id.replace('slider-', '');
+    adjustments[eid] = parseInt(s.value);
+  });
+  try {
+    const resp = await fetch('/api/evidence/explore', {
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({run_id:currentRunId, adjustments})
+    });
+    const data = await resp.json();
+    const levelMap = {NORMAL:'正常',WATCH:'关注',ALERT:'高危',UNKNOWN:'无法判定'};
+    const changed = data.changed ? '<span style="color:var(--danger);font-weight:700;">结论已变化!</span>' : '<span style="color:var(--success);">结论未变</span>';
+    document.getElementById('explore-result').innerHTML = `
+      <div class="card">
+        <h3>判定结果</h3>
+        <div style="display:flex;gap:24px;margin-bottom:12px;">
+          <div><span style="color:var(--text2);font-size:13px;">原判定:</span> <span class="risk-badge risk-${data.old_risk_level}">${levelMap[data.old_risk_level]||data.old_risk_level}</span> (评分 ${data.old_score})</div>
+          <div><span style="color:var(--text2);font-size:13px;">新判定:</span> <span class="risk-badge risk-${data.new_risk_level}">${levelMap[data.new_risk_level]||data.new_risk_level}</span> (评分 ${data.new_score})</div>
+          <div>${changed}</div>
+        </div>
+        ${data.reasons.map(r=>`<div class="action-item">${r.text}</div>`).join('')}
+        ${data.actions.map(a=>`<div class="action-item">${a}</div>`).join('')}
+      </div>`;
+  } catch(e) { alert('探索失败: '+e.message); }
+}
+
+// ===== 反事实分析 =====
+async function runCounterfactual() {
+  if (!currentRunId) { alert('请先发起分析'); return; }
+  const temp = parseFloat(document.getElementById('cf-temp').value);
+  const ir = parseFloat(document.getElementById('cf-ir').value);
+  const current = parseFloat(document.getElementById('cf-current').value);
+  const mods = {
+    'get_battery_state': {'temp_c': temp, 'internal_resistance_mohm': ir},
+    'get_charge_pile_data': {'current_max': current}
+  };
+  try {
+    const resp = await fetch('/api/counterfactual', {
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({run_id:currentRunId, modifications:mods})
+    });
+    const data = await resp.json();
+    const levelMap = {NORMAL:'正常',WATCH:'关注',ALERT:'高危',UNKNOWN:'无法判定'};
+    const changed = data.changed ? '<span style="color:var(--danger);font-weight:700;">结论已变化!</span>' : '<span style="color:var(--success);">结论未变</span>';
+    document.getElementById('cf-result').innerHTML = `
+      <div class="card">
+        <h3>反事实结果</h3>
+        <div style="display:flex;gap:24px;margin-bottom:12px;">
+          <div><span style="color:var(--text2);font-size:13px;">原判定:</span> <span class="risk-badge risk-${data.old_risk_level}">${levelMap[data.old_risk_level]||data.old_risk_level}</span> (评分 ${data.old_score})</div>
+          <div><span style="color:var(--text2);font-size:13px;">假设后:</span> <span class="risk-badge risk-${data.new_risk_level}">${levelMap[data.new_risk_level]||data.new_risk_level}</span> (评分 ${data.new_score})</div>
+          <div>${changed}</div>
+        </div>
+        <div style="margin-top:12px;">
+          <strong style="font-size:14px;">关键证据 (权重>0):</strong>
+          ${data.key_evidence.map(e=>`<div class="evidence-item" style="margin-top:6px;">
+            <span class="ev-type">${e.type}</span> <span style="color:var(--accent);font-weight:700;">权重 ${e.weight}</span>
+            <div class="ev-detail">${JSON.stringify(e.detail).substring(0,120)}</div>
+          </div>`).join('')}
+        </div>
+        ${data.reasons.map(r=>`<div class="action-item" style="margin-top:8px;">${r.text}</div>`).join('')}
+        ${data.actions.map(a=>`<div class="action-item">${a}</div>`).join('')}
+      </div>`;
+  } catch(e) { alert('反事实分析失败: '+e.message); }
+}
+
+// ===== 场景自动验证 =====
+async function runValidation() {
+  document.getElementById('validate-result').classList.remove('hidden');
+  document.getElementById('validate-result').innerHTML = '<div class="loading">验证中...</div>';
+  try {
+    const resp = await fetch('/api/validate/scenarios');
+    const data = await resp.json();
+    const allPass = data.all_passed;
+    document.getElementById('validate-result').innerHTML = `
+      <div class="card" style="border-left:4px solid ${allPass?'var(--success)':'var(--warning)'};">
+        <h3>验证报告: ${data.passed}/${data.total} 通过 ${allPass?'<span style="color:var(--success);">全部通过</span>':'<span style="color:var(--warning);">有失败</span>'}</h3>
+        <table>
+          <thead><tr><th>场景</th><th>电池</th><th>预期</th><th>实际</th><th>评分</th><th>结果</th></tr></thead>
+          <tbody>
+          ${data.results.map(r=>`<tr>
+            <td>${r.scenario}</td><td>${r.battery_id}</td>
+            <td><span class="risk-badge risk-${r.expected}" style="font-size:12px;">${r.expected}</span></td>
+            <td><span class="risk-badge risk-${r.actual}" style="font-size:12px;">${r.actual}</span></td>
+            <td>${r.score}</td>
+            <td>${r.passed?'<span style="color:var(--success);font-weight:700;">PASS</span>':'<span style="color:var(--danger);font-weight:700;">FAIL</span>'}</td>
+          </tr>`).join('')}
+          </tbody>
+        </table>
+        <div style="margin-top:12px;font-size:13px;color:var(--text2);">
+          ${data.results.map(r=>`${r.scenario}: ${r.passed?'✓':'✗'} 证据${r.evidence_count}条 ${r.conflicts?`冲突${r.conflicts}处 `:''}${r.missing&&r.missing.length?`缺失:${r.missing.join(',')}`:''}`).join('<br>')}
+        </div>
+      </div>`;
+  } catch(e) { document.getElementById('validate-result').innerHTML = '<div class="loading">验证失败: '+e.message+'</div>'; }
 }
 
 // 初始化

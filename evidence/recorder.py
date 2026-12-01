@@ -118,6 +118,25 @@ class EvidenceRecorder:
             else:
                 ev["direction"] = "neutral"
 
+        elif tool_name == "get_charge_pile_data":
+            has_spike = data.get("has_current_spike", False)
+            anomaly_count = data.get("anomaly_count", 0)
+            current_max = data.get("current_max", 0)
+            if has_spike or anomaly_count > 0 or current_max > 4.0:
+                ev["direction"] = "risk_up"
+                ev["weight"] = 2
+            else:
+                ev["direction"] = "neutral"
+
+        elif tool_name == "get_user_reports":
+            has_overheat = data.get("has_overheat_report", False)
+            report_count = data.get("count", 0)
+            if has_overheat or report_count > 0:
+                ev["direction"] = "risk_up"
+                ev["weight"] = 2
+            else:
+                ev["direction"] = "neutral"
+
         return ev
 
     def save(self, battery_id, analysis_time):
@@ -245,6 +264,10 @@ def _evidence_text(ev):
         return f"未来最高温 {data.get('temp_max','?')}℃{', 高温预警' if data.get('warning') else ''}"
     elif t == "search_battery_knowledge":
         return f"知识库命中 {len(data) if isinstance(data, list) else 0} 条相关资料"
+    elif t == "get_charge_pile_data":
+        return f"充电桩电流峰值 {data.get('current_max','?')}A, 异常 {data.get('anomaly_count',0)} 次{', 电流尖峰!' if data.get('has_current_spike') else ''}"
+    elif t == "get_user_reports":
+        return f"用户报修 {data.get('count',0)} 条{', 含发烫/异味!' if data.get('has_overheat_report') else ''}"
     elif t == "predict_next_window_risk":
         return f"模型预测: {data.get('prediction','?')}"
     return f"{t}: {json.dumps(data, ensure_ascii=False)[:80]}"

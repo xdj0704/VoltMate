@@ -1,0 +1,34 @@
+{
+  "model_version": "risk-clf-v1.0",
+  "features": [
+    "temp_current",
+    "temp_mean_6h",
+    "temp_rise",
+    "temp_slope",
+    "voltage_mean",
+    "voltage_std",
+    "current_mean",
+    "ir_current",
+    "ir_delta",
+    "soc",
+    "ambient_temp"
+  ],
+  "window_size": 6,
+  "train_size": 1096,
+  "test_size": 439,
+  "baseline_accuracy": 0.5285,
+  "ml_accuracy": 0.8929,
+  "ml_f1": 0.8927,
+  "ml_recall_watch": 0.8879,
+  "confusion_matrix": [
+    [
+      186,
+      21
+    ],
+    [
+      26,
+      206
+    ]
+  ],
+  "trained_at": "2026-12-01T19:04:18.578724+08:00"
+}
