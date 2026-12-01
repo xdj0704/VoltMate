@@ -226,7 +226,10 @@ function switchTab(name) {
   if (name === 'evolution') loadHistory();
   if (name === 'evidence' && lastAnalyzeData) renderEvidence(lastAnalyzeData);
   if (name === 'explore' && lastAnalyzeData) renderWeightSliders(lastAnalyzeData);
-  if (name === 'counterfactual' && lastAnalyzeData) {} // ready
+  if (name === 'counterfactual' && lastAnalyzeData) {
+    document.getElementById('cf-loading').classList.add('hidden');
+    document.getElementById('cf-content').classList.remove('hidden');
+  }
   if (name === 'replay') loadScenario();
 }
 
