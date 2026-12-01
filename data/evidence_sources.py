@@ -4,7 +4,12 @@
 import sqlite3
 import random
 import os
+import sys
 from datetime import datetime, timedelta, timezone
+
+# 确保项目根在 path 中
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from data.init_db import SCENARIO_BATTERY_MAP
 
 DB_PATH = os.environ.get("DB_PATH", "data/volmate.db")
 CST = timezone(timedelta(hours=8))
@@ -44,7 +49,10 @@ def create_tables(conn):
     conn.commit()
 
 
-def generate_charge_pile_data(battery_id="BAT-S4", scenario="S4_conflict"):
+def generate_charge_pile_data(battery_id=None, scenario="S4_conflict"):
+    """生成充电桩日志数据"""
+    if battery_id is None:
+        battery_id = SCENARIO_BATTERY_MAP.get(scenario, "SZ-20261220-004")
     """生成充电桩日志数据"""
     random.seed(99)
     base_time = datetime(2026, 12, 14, 0, 0, 0)
@@ -87,7 +95,10 @@ def generate_charge_pile_data(battery_id="BAT-S4", scenario="S4_conflict"):
     return points
 
 
-def generate_user_reports(battery_id="BAT-S4", scenario="S4_conflict"):
+def generate_user_reports(battery_id=None, scenario="S4_conflict"):
+    """生成用户报修工单"""
+    if battery_id is None:
+        battery_id = SCENARIO_BATTERY_MAP.get(scenario, "SZ-20261220-004")
     """生成用户报修工单"""
     reports = []
     if scenario == "S4_conflict":
@@ -136,7 +147,7 @@ def init_evidence_sources():
     if cp_count == 0:
         scenarios = ["S1_steady", "S2_drift", "S3_heat", "S4_conflict", "S5_degraded"]
         for sc in scenarios:
-            bid = f"BAT-{sc[:2]}"
+            bid = SCENARIO_BATTERY_MAP.get(sc, f"BAT-{sc[:2]}")
             pts = generate_charge_pile_data(bid, sc)
             conn.executemany(
                 """INSERT OR REPLACE INTO charge_pile_logs
@@ -150,7 +161,7 @@ def init_evidence_sources():
 
     if ur_count == 0:
         for sc in ["S2_drift", "S3_heat", "S4_conflict"]:
-            bid = f"BAT-{sc[:2]}"
+            bid = SCENARIO_BATTERY_MAP.get(sc, f"BAT-{sc[:2]}")
             reports = generate_user_reports(bid, sc)
             conn.executemany(
                 """INSERT OR REPLACE INTO user_reports

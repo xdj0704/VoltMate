@@ -1,6 +1,6 @@
-# S1 稳态基线场景配置
+﻿# S1 稳态基线场景配置
 scenario: S1_steady
-battery_id: BAT-S1
+battery_id: NJ-20261201-001
 description: 电池稳态运行, 温度 26-32℃, 内阻 38-42 mΩ, 温升 < 0.5℃/10min
 expected_risk_level: NORMAL
 expected_score_range: [0, 2]

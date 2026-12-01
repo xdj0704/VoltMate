@@ -14,21 +14,21 @@
     "ambient_temp"
   ],
   "window_size": 6,
-  "train_size": 1090,
-  "test_size": 436,
-  "baseline_accuracy": 0.5482,
-  "ml_accuracy": 0.711,
-  "ml_f1": 0.7042,
-  "ml_recall_watch": 0.7866,
+  "train_size": 1065,
+  "test_size": 427,
+  "baseline_accuracy": 0.5363,
+  "ml_accuracy": 0.7354,
+  "ml_f1": 0.7352,
+  "ml_recall_watch": 0.7074,
   "confusion_matrix": [
     [
-      122,
-      75
+      152,
+      46
     ],
     [
-      51,
-      188
+      67,
+      162
     ]
   ],
-  "trained_at": "2026-12-01T22:00:10.191197+08:00"
+  "trained_at": "2026-12-02T00:39:34.391201+08:00"
 }

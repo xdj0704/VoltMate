@@ -1,4 +1,4 @@
-"""
+﻿"""
 VoltMate 演示脚本
 5 分钟现场演示: 一条主线讲完
 """
@@ -37,14 +37,14 @@ async def demo():
     # S2 漂移场景
     print("\n[0:40] S2 渐进漂移场景 - BAT-S2")
     recorder = EvidenceRecorder("DEMO-S2")
-    r1 = await execute_tool("get_battery_state", {"battery_id": "BAT-S2"})
-    await recorder.record_tool_call("get_battery_state", {"battery_id": "BAT-S2"}, r1)
+    r1 = await execute_tool("get_battery_state", {"battery_id": "NJ-20261208-002"})
+    await recorder.record_tool_call("get_battery_state", {"battery_id": "NJ-20261208-002"}, r1)
     print(f"  Tool 1: get_battery_state → {r1['status']}")
     if r1.get("data"):
         print(f"    温度: {r1['data'].get('temp_c')}℃  内阻: {r1['data'].get('internal_resistance_mohm')} mΩ")
 
-    r2 = await execute_tool("get_battery_history", {"battery_id": "BAT-S2", "hours": 24})
-    await recorder.record_tool_call("get_battery_history", {"battery_id": "BAT-S2", "hours": 24}, r2)
+    r2 = await execute_tool("get_battery_history", {"battery_id": "NJ-20261208-002", "hours": 24})
+    await recorder.record_tool_call("get_battery_history", {"battery_id": "NJ-20261208-002", "hours": 24}, r2)
     print(f"  Tool 2: get_battery_history → {r2['status']}")
     if r2.get("data"):
         print(f"    内阻变化: {r2['data'].get('ir_delta_pct')}%  最高温: {r2['data'].get('temp_max')}℃")
@@ -57,7 +57,7 @@ async def demo():
     await recorder.record_tool_call("search_battery_knowledge", {"query": "电池温度异常", "top_k": 3}, r4)
     print(f"  Tool 4: search_battery_knowledge → {r4['status']}")
 
-    r5 = predict_next_window_risk("BAT-S2")
+    r5 = predict_next_window_risk("NJ-20261208-002")
     print(f"  Tool 5: predict_next_window_risk → {r5['status']}  预测: {r5.get('prediction')}")
 
     # 判定
@@ -82,10 +82,10 @@ async def demo():
     # S4 冲突场景
     print("\n[2:40] S4 多源分歧场景 - BAT-S4")
     recorder4 = EvidenceRecorder("DEMO-S4")
-    r1 = await execute_tool("get_battery_state", {"battery_id": "BAT-S4"})
-    await recorder4.record_tool_call("get_battery_state", {"battery_id": "BAT-S4"}, r1)
-    r2 = await execute_tool("get_battery_history", {"battery_id": "BAT-S4", "hours": 24})
-    await recorder4.record_tool_call("get_battery_history", {"battery_id": "BAT-S4", "hours": 24}, r2)
+    r1 = await execute_tool("get_battery_state", {"battery_id": "SZ-20261220-004"})
+    await recorder4.record_tool_call("get_battery_state", {"battery_id": "SZ-20261220-004"}, r1)
+    r2 = await execute_tool("get_battery_history", {"battery_id": "SZ-20261220-004", "hours": 24})
+    await recorder4.record_tool_call("get_battery_history", {"battery_id": "SZ-20261220-004", "hours": 24}, r2)
     j4 = judge(recorder4.evidence)
     print(f"  判定: {j4['risk_level']}  冲突: {len(j4['conflicts'])} 处")
     if j4["conflicts"]:

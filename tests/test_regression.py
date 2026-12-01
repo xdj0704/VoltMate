@@ -1,4 +1,4 @@
-"""
+﻿"""
 B08: 回归测试
 验证 S1-S5 场景的核心能力不被破坏
 """
@@ -15,7 +15,7 @@ import json
 def test_battery_state():
     """B01: 当前状态可查询"""
     conn = get_db()
-    row = conn.execute("SELECT * FROM battery_samples WHERE battery_id='BAT-S1' ORDER BY ts DESC LIMIT 1").fetchone()
+    row = conn.execute("SELECT * FROM battery_samples WHERE battery_id='NJ-20261201-001' ORDER BY ts DESC LIMIT 1").fetchone()
     conn.close()
     assert row is not None, "BAT-S1 应有数据"
     assert row["source_type"] == "SIMULATED", "来源标识应为 SIMULATED"
@@ -25,7 +25,7 @@ def test_battery_state():
 def test_battery_history():
     """B02: 历史数据可持久查询"""
     conn = get_db()
-    count = conn.execute("SELECT COUNT(*) FROM battery_samples WHERE battery_id='BAT-S2'").fetchone()[0]
+    count = conn.execute("SELECT COUNT(*) FROM battery_samples WHERE battery_id='NJ-20261208-002'").fetchone()[0]
     conn.close()
     assert count > 0, "BAT-S2 应有历史数据"
     print(f"[PASS] B02: BAT-S2 有 {count} 条历史记录")
@@ -61,7 +61,7 @@ def test_tool_calls():
     """B05: 工具调用闭环"""
     import asyncio
     from capabilities.tools import execute_tool
-    result = asyncio.run(execute_tool("get_battery_state", {"battery_id": "BAT-S1"}))
+    result = asyncio.run(execute_tool("get_battery_state", {"battery_id": "NJ-20261201-001"}))
     assert result["status"] == "ok", "工具应返回 ok"
     assert "data" in result, "应含 data"
     print(f"[PASS] B05: 工具调用闭环正常, status={result['status']}")
@@ -71,7 +71,7 @@ def test_ml_model():
     """B06: ML 模型可训练可推理"""
     meta, model = train_and_evaluate()
     assert meta["ml_accuracy"] > 0, "模型准确率应 > 0"
-    pred = predict_next_window_risk("BAT-S2")
+    pred = predict_next_window_risk("NJ-20261208-002")
     assert pred["status"] == "ok", "推理应返回 ok"
     assert pred["prediction"] in ("NORMAL", "WATCH"), "预测应为 NORMAL 或 WATCH"
     assert pred["flag"] == "MODEL_OUTPUT", "应标记 MODEL_OUTPUT"

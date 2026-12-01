@@ -1,6 +1,6 @@
-# S5 证据退化场景配置
+﻿# S5 证据退化场景配置
 scenario: S5_degraded
-battery_id: BAT-S5
+battery_id: HZ-20261225-005
 description: BMS 掉线 40 分钟; 充电桩无该时段数据; 知识库无该型号; 仅剩一条历史温度记录
 expected_risk_level: UNKNOWN
 expected_score_range: [0, 2]

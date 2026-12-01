@@ -1,6 +1,6 @@
-# S2 渐进漂移场景配置
+﻿# S2 渐进漂移场景配置
 scenario: S2_drift
-battery_id: BAT-S2
+battery_id: NJ-20261208-002
 description: 内阻 5 天内从 42 升到 68 mΩ, 峰值温度由 38 升到 44℃, 温升斜率约 1.2℃/10min
 expected_risk_level: WATCH
 expected_score_range: [3, 5]

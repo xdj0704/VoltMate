@@ -83,7 +83,7 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
   <div class="card">
     <h3>发起分析</h3>
     <div class="form-row">
-      <div><label>电池编号</label><select id="batteryId"><option>BAT-S1</option><option selected>BAT-S2</option><option>BAT-S3</option><option>BAT-S4</option><option>BAT-S5</option></select></div>
+      <div><label>电池编号</label><select id="batteryId"><option>NJ-20261201-001</option><option selected>NJ-20261208-002</option><option>SH-20261215-003</option><option>SZ-20261220-004</option><option>HZ-20261225-005</option></select></div>
       <div><label>城市</label><select id="location"><option>南京</option><option>苏州</option><option>上海</option></select></div>
       <div style="flex:1;min-width:200px"><label>问题</label><input id="question" value="这块电池现在还能继续充电吗？" style="width:100%"></div>
       <div><label>&nbsp;</label><button class="btn" id="analyzeBtn" onclick="runAnalyze()">开始分析</button></div>
@@ -243,7 +243,7 @@ async function runAnalyze() {
     battery_id: document.getElementById('batteryId').value,
     location: document.getElementById('location').value,
     question: document.getElementById('question').value,
-    scenario: document.getElementById('batteryId').value.replace('BAT-','') + '_' + ['steady','drift','heat','conflict','degraded'][['BAT-S1','BAT-S2','BAT-S3','BAT-S4','BAT-S5'].indexOf(document.getElementById('batteryId').value)],
+    scenario: ['S1_steady','S2_drift','S3_heat','S4_conflict','S5_degraded'][['NJ-20261201-001','NJ-20261208-002','SH-20261215-003','SZ-20261220-004','HZ-20261225-005'].indexOf(document.getElementById('batteryId').value)],
     use_llm_agent: document.getElementById('llmMode').value === 'true'
   };
 
@@ -355,7 +355,8 @@ function renderStats(data) {
 
 async function loadScenario() {
   const sc = document.getElementById('scenarioSelect').value;
-  const bid = 'BAT-' + sc.substring(0,2);
+  const bidMap = {'S1_steady':'NJ-20261201-001','S2_drift':'NJ-20261208-002','S3_heat':'SH-20261215-003','S4_conflict':'SZ-20261220-004','S5_degraded':'HZ-20261225-005'};
+  const bid = bidMap[sc] || 'BAT-??';
   document.getElementById('replay-content').classList.remove('hidden');
   document.getElementById('replay-content').innerHTML = '<div class="loading">加载中...</div>';
   try {
