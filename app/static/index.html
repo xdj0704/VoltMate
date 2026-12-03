@@ -274,6 +274,30 @@ function renderOverview(data) {
   document.getElementById('flags-display').innerHTML = data.data_flags.map(f => `<span class="tag tag-${f}">${f}</span>`).join('');
 }
 
+// 格式化证据详情: JSON -> 中文可读
+function formatEvidenceDetail(type, payload) {
+  if (!payload) return '无数据';
+  let data;
+  try { data = (typeof payload === 'string') ? JSON.parse(payload) : payload; }
+  catch(e) { return String(payload).substring(0,100); }
+  if (type === 'get_battery_state') {
+    return `当前温度 ${data.temp_c||'?'}℃, 内阻 ${data.internal_resistance_mohm||'?'} mΩ, 电压 ${data.voltage_v||'?'} V, 电流 ${data.current_a||'?'} A, SOC ${data.soc_pct||'?'}%`;
+  } else if (type === 'get_battery_history') {
+    return `内阻变化 ${data.ir_delta_pct||'?'}%, 最高温 ${data.temp_max||'?'}℃, 电压标准差 ${data.voltage_std||'?'} V, 共 ${data.count||0} 条记录`;
+  } else if (type === 'get_weather_forecast') {
+    return `未来最高温 ${data.temp_max||'?'}℃${data.warning ? ', 高温预警' : ''}, 降水概率 ${data.precip_probability||'?'}%`;
+  } else if (type === 'search_battery_knowledge') {
+    return `命中 ${Array.isArray(data) ? data.length : 0} 条相关资料` + (data && data[0] ? ', 首条: ' + (data[0].citation||'').substring(0,40) : '');
+  } else if (type === 'get_charge_pile_data') {
+    return `充电桩电流峰值 ${data.current_max||'?'}A, 异常 ${data.anomaly_count||0} 次${data.has_current_spike ? ', 电流尖峰!' : ''}`;
+  } else if (type === 'get_user_reports') {
+    return `用户报修 ${data.count||0} 条${data.has_overheat_report ? ', 含发烫/异味!' : ''}` + (data.reports && data.reports[0] ? ', 最新: ' + (data.reports[0].report_text||'').substring(0,30) : '');
+  } else if (type === 'predict_next_window_risk') {
+    return `模型预测: ${data.prediction||'?'}, 概率 ${((data.probability_watch||0)*100).toFixed(1)}%`;
+  }
+  return String(payload).substring(0,100);
+}
+
 function renderEvidence(data) {
   // 工具调用
   document.getElementById('tool-calls').innerHTML = data.tool_calls.map(tc =>
@@ -285,7 +309,7 @@ function renderEvidence(data) {
     const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
     return `<div class="evidence-item">
       <div class="ev-head"><span class="ev-type">${ev.type}</span><span class="ev-dir ${dirClass}">${dirText} · 权重 ${ev.weight}</span></div>
-      <div class="ev-detail">${ev.status !== 'ok' ? '不可用: ' + (ev.payload||'') : (ev.payload||'').substring(0,100)}</div>
+      <div class="ev-detail">${ev.status !== 'ok' ? '不可用: ' + (ev.payload||'') : formatEvidenceDetail(ev.type, ev.payload)}</div>
     </div>`;
   }).join('');
   // 冲突
@@ -470,7 +494,7 @@ async function runCounterfactual() {
           <strong style="font-size:14px;">关键证据 (权重>0):</strong>
           ${data.key_evidence.map(e=>`<div class="evidence-item" style="margin-top:6px;">
             <span class="ev-type">${e.type}</span> <span style="color:var(--accent);font-weight:700;">权重 ${e.weight}</span>
-            <div class="ev-detail">${JSON.stringify(e.detail).substring(0,120)}</div>
+            <div class="ev-detail">${formatEvidenceDetail(e.type, e.detail)}</div>
           </div>`).join('')}
         </div>
         ${data.reasons.map(r=>`<div class="action-item" style="margin-top:8px;">${r.text}</div>`).join('')}
