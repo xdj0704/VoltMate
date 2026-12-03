@@ -64,7 +64,7 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
 
 <div class="header">
   <h1>VoltMate 电池安全官</h1>
-  <span class="ver">v0.8.0 · SIMULATED 模拟数据</span>
+  <span class="ver">v0.8.0 · 模拟数据</span>
 </div>
 
 <div class="container">
@@ -87,9 +87,9 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
       <div><label>城市</label><select id="location"><option>南京</option><option>苏州</option><option>上海</option></select></div>
       <div style="flex:1;min-width:200px"><label>问题</label><input id="question" value="这块电池现在还能继续充电吗？" style="width:100%"></div>
       <div><label>&nbsp;</label><button class="btn" id="analyzeBtn" onclick="runAnalyze()">开始分析</button></div>
-      <div><label>LLM编排</label><select id="llmMode"><option value="true">LLM自主</option><option value="false">固定顺序</option></select></div>
+      <div><label>AI编排</label><select id="llmMode"><option value="true">AI自主</option><option value="false">固定顺序</option></select></div>
     </div>
-    <div class="note">数据标识：<span class="tag tag-SIMULATED">SIMULATED</span><span class="tag tag-PUBLIC">PUBLIC</span><span class="tag tag-MODEL_OUTPUT">MODEL_OUTPUT</span><span class="tag tag-DERIVED_LABEL">DERIVED_LABEL</span> · 全部为模拟数据，不采集个人信息</div>
+    <div class="note">数据标识：<span class="tag tag-SIMULATED">模拟数据</span><span class="tag tag-PUBLIC">公开数据</span><span class="tag tag-MODEL_OUTPUT">模型输出</span><span class="tag tag-DERIVED_LABEL">派生标签</span> · 全部为模拟数据，不采集个人信息</div>
   </div>
 
   <!-- 视图1: 状态总览 -->
@@ -108,7 +108,7 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
         <div id="actions-display"></div>
       </div>
       <div class="card">
-        <h3>LLM 解释</h3>
+        <h3>AI 解释</h3>
         <div class="explanation" id="explanation-display">-</div>
       </div>
       <div class="card">
@@ -271,7 +271,7 @@ function renderOverview(data) {
   document.getElementById('risk-display').innerHTML = `<span class="risk-badge risk-${data.risk_level}">${levelMap[data.risk_level]}</span> <span style="margin-left:8px;color:var(--text2);font-size:13px;">评分 ${data.score} · 置信度 ${data.confidence}</span>`;
   document.getElementById('actions-display').innerHTML = data.actions.map(a => `<div class="action-item">${a}</div>`).join('');
   document.getElementById('explanation-display').textContent = data.explanation || '（LLM 不可用，使用模板解释）';
-  document.getElementById('flags-display').innerHTML = data.data_flags.map(f => `<span class="tag tag-${f}">${f}</span>`).join('');
+  document.getElementById('flags-display').innerHTML = data.data_flags.map(f => {const fm={SIMULATED:'模拟数据',PUBLIC:'公开数据',MODEL_OUTPUT:'模型输出',DERIVED_LABEL:'派生标签'};return `<span class="tag tag-${f}">${fm[f]||f}</span>`;}).join('');
 }
 
 // 格式化证据详情: JSON -> 中文可读
@@ -381,6 +381,7 @@ function renderStats(data) {
 
 async function loadScenario() {
   const sc = document.getElementById('scenarioSelect').value;
+  const scenarioMap = {'S1_steady':'S1 稳态','S2_drift':'S2 老化漂移','S3_heat':'S3 高温快充','S4_conflict':'S4 多源冲突','S5_degraded':'S5 证据退化'};
   const bidMap = {'S1_steady':'NJ-20261201-001','S2_drift':'NJ-20261208-002','S3_heat':'SH-20261215-003','S4_conflict':'SZ-20261220-004','S5_degraded':'HZ-20261225-005'};
   const bid = bidMap[sc] || 'BAT-??';
   document.getElementById('replay-content').classList.remove('hidden');
@@ -391,7 +392,7 @@ async function loadScenario() {
     const histResp = await fetch(`/api/batteries/${bid}/history?hours=168`);
     const hist = await histResp.json();
     document.getElementById('replay-content').innerHTML = `
-      <div class="card"><h3>场景: ${sc}</h3>
+      <div class="card"><h3>场景: ${scenarioMap[sc]||sc}</h3>
       <table><thead><tr><th>字段</th><th>当前值</th></tr></thead>
       <tbody>
         <tr><td>电池编号</td><td>${state.battery_id}</td></tr>
@@ -399,10 +400,10 @@ async function loadScenario() {
         <tr><td>电压</td><td>${state.voltage_v} V</td></tr>
         <tr><td>电流</td><td>${state.current_a} A</td></tr>
         <tr><td>内阻</td><td>${state.internal_resistance_mohm} mΩ</td></tr>
-        <tr><td>SOC</td><td>${state.soc_pct} %</td></tr>
+        <tr><td>剩余电量</td><td>${state.soc_pct} %</td></tr>
         <tr><td>环境温度</td><td>${state.ambient_temp_c} ℃</td></tr>
-        <tr><td>充电状态</td><td>${state.charge_state}</td></tr>
-        <tr><td>数据来源</td><td><span class="tag tag-SIMULATED">SIMULATED</span></td></tr>
+        <tr><td>充电状态</td><td>${({'charging':'充电中','discharging':'放电中','idle':'空闲'})[state.charge_state]||state.charge_state}</td></tr>
+        <tr><td>数据来源</td><td><span class="tag tag-SIMULATED">模拟数据</span></td></tr>
       </tbody></table></div>
       <div class="card"><h3>历史统计 (${hist.count} 点)</h3>
       <table><thead><tr><th>指标</th><th>值</th></tr></thead>
