@@ -299,16 +299,18 @@ function formatEvidenceDetail(type, payload) {
 }
 
 function renderEvidence(data) {
+  const toolMap = {get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};
+  const statusMap = {ok:'正常',unavailable:'不可用',error:'错误'};
   // 工具调用
   document.getElementById('tool-calls').innerHTML = data.tool_calls.map(tc =>
-    `<div class="tool-call"><span class="tc-seq">#${tc.seq}</span> <strong>${tc.tool}</strong> → ${tc.result_status}${tc.error ? ' · ' + tc.error : ''}</div>`
+    `<div class="tool-call"><span class="tc-seq">#${tc.seq}</span> <strong>${toolMap[tc.tool]||tc.tool}</strong> → ${statusMap[tc.result_status]||tc.result_status}${tc.error ? ' · ' + tc.error : ''}</div>`
   ).join('');
   // 证据卡片
   document.getElementById('evidence-list').innerHTML = data.evidence.map(ev => {
     const dirClass = ev.direction === 'risk_up' ? 'dir-risk_up' : 'dir-neutral';
     const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
     return `<div class="evidence-item">
-      <div class="ev-head"><span class="ev-type">${ev.type}</span><span class="ev-dir ${dirClass}">${dirText} · 权重 ${ev.weight}</span></div>
+      <div class="ev-head"><span class="ev-type">${toolMap[ev.type]||ev.type}</span><span class="ev-dir ${dirClass}">${dirText} · 权重 ${ev.weight}</span></div>
       <div class="ev-detail">${ev.status !== 'ok' ? '不可用: ' + (ev.payload||'') : formatEvidenceDetail(ev.type, ev.payload)}</div>
     </div>`;
   }).join('');
@@ -320,7 +322,7 @@ function renderEvidence(data) {
   // 缺失
   const missingDiv = document.getElementById('missing-section');
   if (data.missing && data.missing.length) {
-    missingDiv.innerHTML = `<div class="card"><h3>缺失证据</h3><div class="missing-box">${data.missing.join(', ')}</div></div>`;
+    missingDiv.innerHTML = `<div class="card"><h3>缺失证据</h3><div class="missing-box">${data.missing.map(m=>{const tm={get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};return tm[m]||m;}).join('、')}</div></div>`;
   } else { missingDiv.innerHTML = ''; }
   document.getElementById('evidence-loading').classList.add('hidden');
   document.getElementById('evidence-content').classList.remove('hidden');
@@ -417,13 +419,14 @@ async function loadScenario() {
 // ===== 证据探索: 权重滑块 =====
 function renderWeightSliders(data) {
   const container = document.getElementById('weight-sliders');
+  const toolMap = {get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};
   const evs = data.evidence.filter(e => e.status === 'ok');
   container.innerHTML = evs.map(ev => {
     const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
     const dirClass = ev.direction === 'risk_up' ? 'dir-risk_up' : 'dir-neutral';
     return `<div style="margin-bottom:12px;">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-        <span style="font-size:13px;font-weight:600;">${ev.type} <span class="evidence-item"><span class="ev-dir ${dirClass}" style="font-size:11px;">${dirText}</span></span></span>
+        <span style="font-size:13px;font-weight:600;">${toolMap[ev.type]||ev.type} <span class="evidence-item"><span class="ev-dir ${dirClass}" style="font-size:11px;">${dirText}</span></span></span>
         <span style="font-size:13px;font-weight:700;color:var(--accent);" id="w-${ev.evidence_id}">权重 ${ev.weight}</span>
       </div>
       <input type="range" min="0" max="4" step="1" value="${ev.weight}" 
@@ -492,10 +495,7 @@ async function runCounterfactual() {
         </div>
         <div style="margin-top:12px;">
           <strong style="font-size:14px;">关键证据 (权重>0):</strong>
-          ${data.key_evidence.map(e=>`<div class="evidence-item" style="margin-top:6px;">
-            <span class="ev-type">${e.type}</span> <span style="color:var(--accent);font-weight:700;">权重 ${e.weight}</span>
-            <div class="ev-detail">${formatEvidenceDetail(e.type, e.detail)}</div>
-          </div>`).join('')}
+          ${data.key_evidence.map(e=>{const tm={get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};return '<div class="evidence-item" style="margin-top:6px;"><span class="ev-type">'+(tm[e.type]||e.type)+'</span> <span style="color:var(--accent);font-weight:700;">权重 '+e.weight+'</span><div class="ev-detail">'+formatEvidenceDetail(e.type, e.detail)+'</div></div>';}).join('')}
         </div>
         ${data.reasons.map(r=>`<div class="action-item" style="margin-top:8px;">${r.text}</div>`).join('')}
         ${data.actions.map(a=>`<div class="action-item">${a}</div>`).join('')}
@@ -511,23 +511,26 @@ async function runValidation() {
     const resp = await fetch('/api/validate/scenarios');
     const data = await resp.json();
     const allPass = data.all_passed;
+    const levelMap = {NORMAL:'正常',WATCH:'关注',ALERT:'高危',UNKNOWN:'无法判定'};
+    const scenarioMap = {S1_steady:'S1 稳态',S2_drift:'S2 老化漂移',S3_heat:'S3 高温快充',S4_conflict:'S4 多源冲突',S5_degraded:'S5 证据退化'};
+    const toolMap = {get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};
     document.getElementById('validate-result').innerHTML = `
       <div class="card" style="border-left:4px solid ${allPass?'var(--success)':'var(--warning)'};">
         <h3>验证报告: ${data.passed}/${data.total} 通过 ${allPass?'<span style="color:var(--success);">全部通过</span>':'<span style="color:var(--warning);">有失败</span>'}</h3>
         <table>
-          <thead><tr><th>场景</th><th>电池</th><th>预期</th><th>实际</th><th>评分</th><th>结果</th></tr></thead>
+          <thead><tr><th>场景</th><th>电池编号</th><th>预期</th><th>实际</th><th>评分</th><th>结果</th></tr></thead>
           <tbody>
           ${data.results.map(r=>`<tr>
-            <td>${r.scenario}</td><td>${r.battery_id}</td>
-            <td><span class="risk-badge risk-${r.expected}" style="font-size:12px;">${r.expected}</span></td>
-            <td><span class="risk-badge risk-${r.actual}" style="font-size:12px;">${r.actual}</span></td>
+            <td>${scenarioMap[r.scenario]||r.scenario}</td><td>${r.battery_id}</td>
+            <td><span class="risk-badge risk-${r.expected}" style="font-size:12px;">${levelMap[r.expected]||r.expected}</span></td>
+            <td><span class="risk-badge risk-${r.actual}" style="font-size:12px;">${levelMap[r.actual]||r.actual}</span></td>
             <td>${r.score}</td>
-            <td>${r.passed?'<span style="color:var(--success);font-weight:700;">PASS</span>':'<span style="color:var(--danger);font-weight:700;">FAIL</span>'}</td>
+            <td>${r.passed?'<span style="color:var(--success);font-weight:700;">通过</span>':'<span style="color:var(--danger);font-weight:700;">失败</span>'}</td>
           </tr>`).join('')}
           </tbody>
         </table>
         <div style="margin-top:12px;font-size:13px;color:var(--text2);">
-          ${data.results.map(r=>`${r.scenario}: ${r.passed?'✓':'✗'} 证据${r.evidence_count}条 ${r.conflicts?`冲突${r.conflicts}处 `:''}${r.missing&&r.missing.length?`缺失:${r.missing.join(',')}`:''}`).join('<br>')}
+          ${data.results.map(r=>`${scenarioMap[r.scenario]||r.scenario}: ${r.passed?'✓':'✗'} 证据${r.evidence_count}条 ${r.conflicts?`冲突${r.conflicts}处 `:''}${r.missing&&r.missing.length?`缺失:${(r.missing||[]).map(m=>toolMap[m]||m).join('、')}`:''}`).join('<br>')}
         </div>
       </div>`;
   } catch(e) { document.getElementById('validate-result').innerHTML = '<div class="loading">验证失败: '+e.message+'</div>'; }
