@@ -58,6 +58,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;}
 th,td{padding:8px 12px;border-bottom:1px solid var(--border);text-align:left;}
 th{background:var(--accent-light);color:var(--primary);font-weight:700;}
 .loading{text-align:center;padding:40px;color:var(--text2);}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
 </style>
 </head>
 <body>
@@ -71,10 +72,15 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
   <!-- Tab 导航 -->
   <div class="tabs">
     <div class="tab active" onclick="switchTab('overview')">状态总览</div>
+    <div class="tab" onclick="switchTab('dashboard')">全景大屏</div>
     <div class="tab" onclick="switchTab('evolution')">状态演化</div>
     <div class="tab" onclick="switchTab('evidence')">证据空间</div>
     <div class="tab" onclick="switchTab('explore')">证据探索</div>
     <div class="tab" onclick="switchTab('counterfactual')">反事实分析</div>
+    <div class="tab" onclick="switchTab('timeline')">证据时间线</div>
+    <div class="tab" onclick="switchTab('soh')">健康度</div>
+    <div class="tab" onclick="switchTab('behavior')">行为画像</div>
+    <div class="tab" onclick="switchTab('trend')">趋势预测</div>
     <div class="tab" onclick="switchTab('replay')">场景回放</div>
     <div class="tab" onclick="switchTab('validate')">场景验证</div>
   </div>
@@ -154,6 +160,52 @@ th{background:var(--accent-light);color:var(--primary);font-weight:700;}
     </div>
   </div>
 
+  <!-- 视图: 全景大屏 -->
+  <div id="view-dashboard" class="hidden">
+    <div class="card" style="text-align:center;margin-bottom:16px;">
+      <img src="/static/hero.png" style="max-width:100%;border-radius:12px;" alt="充电棚全景">
+    </div>
+    <div class="card">
+      <h3>充电棚全景监控</h3>
+      <div id="dashboard-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
+        <div class="loading">加载中...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图: 证据时间线 -->
+  <div id="view-timeline" class="hidden">
+    <div class="card">
+      <h3>证据时间线动画</h3>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:12px;">按时间轴展示证据如何逐步发现, 评分如何变化</p>
+      <div id="timeline-content" class="loading">先发起分析, 然后查看证据时间线</div>
+    </div>
+  </div>
+
+  <!-- 视图: 健康度 -->
+  <div id="view-soh" class="hidden">
+    <div class="card">
+      <h3>电池健康度 (SOH)</h3>
+      <div id="soh-content" class="loading">选择电池后查看健康度</div>
+    </div>
+  </div>
+
+  <!-- 视图: 行为画像 -->
+  <div id="view-behavior" class="hidden">
+    <div class="card">
+      <h3>充电行为画像</h3>
+      <div id="behavior-content" class="loading">选择电池后查看充电行为模式</div>
+    </div>
+  </div>
+
+  <!-- 视图: 趋势预测 -->
+  <div id="view-trend" class="hidden">
+    <div class="card">
+      <h3>风险趋势预测 (未来 3 小时)</h3>
+      <div id="trend-content" class="loading">选择电池后查看趋势预测</div>
+    </div>
+  </div>
+
   <!-- 视图4: 场景回放 -->
   <div id="view-replay" class="hidden">
     <div class="card">
@@ -219,10 +271,11 @@ let chartTemp = null, chartVolt = null;
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   event.target.classList.add('active');
-  ['overview','evolution','evidence','explore','counterfactual','replay','validate'].forEach(v => {
+  ['overview','dashboard','evolution','evidence','explore','counterfactual','timeline','soh','behavior','trend','replay','validate'].forEach(v => {
     document.getElementById('view-' + v).classList.add('hidden');
   });
   document.getElementById('view-' + name).classList.remove('hidden');
+  if (name === 'dashboard') loadDashboard();
   if (name === 'evolution') loadHistory();
   if (name === 'evidence' && lastAnalyzeData) renderEvidence(lastAnalyzeData);
   if (name === 'explore' && lastAnalyzeData) renderWeightSliders(lastAnalyzeData);
@@ -230,6 +283,10 @@ function switchTab(name) {
     document.getElementById('cf-loading').classList.add('hidden');
     document.getElementById('cf-content').classList.remove('hidden');
   }
+  if (name === 'timeline' && lastAnalyzeData) renderTimeline(lastAnalyzeData);
+  if (name === 'soh') loadSOH();
+  if (name === 'behavior') loadBehavior();
+  if (name === 'trend') loadTrend();
   if (name === 'replay') loadScenario();
 }
 
@@ -535,6 +592,137 @@ async function runValidation() {
         </div>
       </div>`;
   } catch(e) { document.getElementById('validate-result').innerHTML = '<div class="loading">验证失败: '+e.message+'</div>'; }
+}
+
+// ===== 功能1: 全景大屏 =====
+async function loadDashboard() {
+  const grid = document.getElementById('dashboard-grid');
+  grid.innerHTML = '<div class="loading">加载中...</div>';
+  try {
+    const resp = await fetch('/api/dashboard');
+    const data = await resp.json();
+    const riskMap = {'正常':'risk-NORMAL','关注':'risk-WATCH','高危':'risk-ALERT'};
+    grid.innerHTML = data.batteries.map(b => {
+      const stateMap = {'charging':'充电中','discharging':'放电中','idle':'空闲'};
+      return `<div class="card" style="text-align:center;border-top:3px solid ${b.risk_level==='高危'?'var(--danger)':b.risk_level==='关注'?'var(--warning)':'var(--success)'};">
+        <div style="font-size:13px;font-weight:700;margin-bottom:8px;">${b.battery_id}</div>
+        <div style="font-size:24px;font-weight:800;color:${b.risk_level==='高危'?'var(--danger)':b.risk_level==='关注'?'var(--warning)':'var(--success)'};">${b.risk_level}</div>
+        <div style="font-size:12px;color:var(--text2);margin:8px 0;">评分 ${b.score}</div>
+        <div style="font-size:13px;line-height:1.8;">
+          温度 ${b.temp_c}℃ · 内阻 ${b.ir_mohm}mΩ<br>
+          电压 ${b.voltage_v}V · 电量 ${b.soc_pct}%<br>
+          ${stateMap[b.charge_state]||b.charge_state}
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) { grid.innerHTML = '<div class="loading">加载失败: '+e.message+'</div>'; }
+}
+
+// ===== 功能3: 证据时间线动画 =====
+function renderTimeline(data) {
+  const container = document.getElementById('timeline-content');
+  container.classList.remove('hidden');
+  const evs = data.evidence.filter(e => e.status === 'ok');
+  const toolMap = {get_battery_state:'电池状态',get_battery_history:'历史数据',get_weather_forecast:'天气预报',search_battery_knowledge:'安全知识库',get_charge_pile_data:'充电桩数据',get_user_reports:'用户报修',predict_next_window_risk:'模型预测'};
+  let html = '<div style="position:relative;padding-left:24px;">';
+  html += '<div style="position:absolute;left:8px;top:0;bottom:0;width:2px;background:var(--border);"></div>';
+  evs.forEach((ev, i) => {
+    const dirColor = ev.direction === 'risk_up' ? 'var(--danger)' : 'var(--success)';
+    const dirText = ev.direction === 'risk_up' ? '风险上升' : '中性';
+    html += `<div style="position:relative;margin-bottom:16px;opacity:0;animation:fadeIn .4s ease ${i*0.3}s forwards;">
+      <div style="position:absolute;left:-20px;top:4px;width:12px;height:12px;border-radius:50%;background:${dirColor};border:2px solid var(--bg);"></div>
+      <div style="font-size:13px;font-weight:700;color:var(--primary);">${toolMap[ev.type]||ev.type} <span style="color:${dirColor};">${dirText}</span> · 权重 ${ev.weight}</div>
+      <div style="font-size:13px;color:var(--text2);margin-top:4px;">${formatEvidenceDetail(ev.type, ev.payload)}</div>
+    </div>`;
+  });
+  html += '</div>';
+  html += `<div style="margin-top:16px;padding:12px;background:var(--accent-light);border-radius:8px;font-size:14px;">
+    <strong>最终判定:</strong> <span class="risk-badge risk-${data.risk_level}">${{NORMAL:'正常',WATCH:'关注',ALERT:'高危',UNKNOWN:'无法判定'}[data.risk_level]}</span> (评分 ${data.score})
+  </div>`;
+  container.innerHTML = html;
+}
+
+// ===== 功能2: 健康度仪表盘 =====
+async function loadSOH() {
+  const bid = document.getElementById('batteryId').value;
+  const container = document.getElementById('soh-content');
+  container.classList.remove('hidden');
+  container.innerHTML = '<div class="loading">计算中...</div>';
+  try {
+    const resp = await fetch(`/api/batteries/${bid}/soh`);
+    const data = await resp.json();
+    const soh = data.soh_pct;
+    const color = soh >= 80 ? '#16a34a' : soh >= 50 ? '#d97706' : '#c62828';
+    const circumference = 2 * Math.PI * 70;
+    const offset = circumference - (soh / 100) * circumference;
+    container.innerHTML = `
+      <div style="text-align:center;">
+        <svg width="200" height="200" viewBox="0 0 200 200">
+          <circle cx="100" cy="100" r="70" fill="none" stroke="#e6edf6" stroke-width="16"/>
+          <circle cx="100" cy="100" r="70" fill="none" stroke="${color}" stroke-width="16"
+            stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"
+            stroke-linecap="round" transform="rotate(-90 100 100)"
+            style="transition:stroke-dashoffset 1s ease;"/>
+          <text x="100" y="95" text-anchor="middle" font-size="36" font-weight="800" fill="${color}">${soh}%</text>
+          <text x="100" y="120" text-anchor="middle" font-size="14" fill="#5b6b80">${data.health}</text>
+        </svg>
+        <div style="margin-top:12px;font-size:13px;color:var(--text2);">
+          电池编号: ${data.battery_id} · 内阻 ${data.internal_resistance_mohm}mΩ<br>
+          <span class="tag tag-DERIVED_LABEL">派生标签</span> 基于内阻估算
+        </div>
+      </div>`;
+  } catch(e) { container.innerHTML = '<div class="loading">加载失败: '+e.message+'</div>'; }
+}
+
+// ===== 功能4: 充电行为画像 =====
+async function loadBehavior() {
+  const bid = document.getElementById('batteryId').value;
+  const container = document.getElementById('behavior-content');
+  container.classList.remove('hidden');
+  container.innerHTML = '<div class="loading">分析中...</div>';
+  try {
+    const resp = await fetch(`/api/batteries/${bid}/behavior`);
+    const data = await resp.json();
+    container.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px;">
+        <div class="stat"><div class="num">${data.charge_samples}</div><div class="label">充电采样点</div></div>
+        <div class="stat"><div class="num">${data.peak_charge_hour}时</div><div class="label">高峰充电时段</div></div>
+        <div class="stat"><div class="num">${data.avg_charge_temp}℃</div><div class="label">平均充电温度</div></div>
+        <div class="stat"><div class="num">${data.soc_range[0]}-${data.soc_range[1]}%</div><div class="label">电量区间</div></div>
+      </div>
+      <div class="card" style="background:var(--accent-light);border-radius:8px;padding:14px;">
+        <strong style="font-size:15px;">充电模式: ${data.behavior_type}</strong><br>
+        <span style="font-size:13px;color:var(--text2);">
+          电池 ${data.battery_id} 共 ${data.total_samples} 个采样点, 其中充电 ${data.charge_samples} 个。<br>
+          高峰充电时段为 ${data.peak_charge_hour} 时, 平均充电时段 ${data.avg_charge_hour} 时。
+        </span>
+      </div>`;
+  } catch(e) { container.innerHTML = '<div class="loading">加载失败: '+e.message+'</div>'; }
+}
+
+// ===== 功能5: 风险趋势预测 =====
+async function loadTrend() {
+  const bid = document.getElementById('batteryId').value;
+  const container = document.getElementById('trend-content');
+  container.classList.remove('hidden');
+  container.innerHTML = '<div class="loading">预测中...</div>';
+  try {
+    const resp = await fetch(`/api/batteries/${bid}/trend`);
+    const data = await resp.json();
+    const trendMap = {'正常':'正常','关注':'关注','高危':'高危'};
+    let html = `<div style="margin-bottom:12px;font-size:14px;">
+      <strong>当前判定:</strong> <span class="risk-badge risk-${data.current_risk==='高危'?'ALERT':data.current_risk==='关注'?'WATCH':'NORMAL'}">${data.current_risk}</span>
+      <span style="margin-left:12px;color:var(--text2);font-size:13px;">趋势斜率: ${data.slope}</span>
+    </div>`;
+    html += '<table><thead><tr><th>预测时段</th><th>预测温度</th><th>预测内阻</th><th>风险等级</th></tr></thead><tbody>';
+    data.trend.forEach(t => {
+      const riskClass = t.risk === '高危' ? 'risk-ALERT' : t.risk === '关注' ? 'risk-WATCH' : 'risk-NORMAL';
+      html += `<tr><td>+${t.hour} 小时</td><td>${t.temp}℃</td><td>${t.ir}mΩ</td><td><span class="risk-badge ${riskClass}" style="font-size:12px;">${t.risk}</span></td></tr>`;
+    });
+    html += '</tbody></table>';
+    html += `<div style="margin-top:12px;font-size:13px;color:var(--text2);"><span class="tag tag-MODEL_OUTPUT">模型输出</span> 基于历史温度趋势线性回归预测</div>`;
+    container.innerHTML = html;
+  } catch(e) { container.innerHTML = '<div class="loading">加载失败: '+e.message+'</div>'; }
 }
 
 // 初始化

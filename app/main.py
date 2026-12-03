@@ -497,6 +497,175 @@ async def get_run(run_id: str):
     }
 
 
+# ===== 功能1: 充电棚全景大屏 =====
+@app.get("/api/dashboard")
+async def dashboard():
+    """所有电池的最新状态概览"""
+    conn = get_db()
+    batteries = []
+    rows = conn.execute(
+        "SELECT battery_id, MAX(ts) as latest_ts FROM battery_samples GROUP BY battery_id"
+    ).fetchall()
+    for r in rows:
+        bid = r["battery_id"]
+        latest = conn.execute(
+            "SELECT * FROM battery_samples WHERE battery_id=? ORDER BY ts DESC LIMIT 1",
+            (bid,)
+        ).fetchone()
+        if latest:
+            d = dict(latest)
+            # 简单风险快判
+            risk = "正常"
+            score = 0
+            if d["temp_c"] >= 45 or d["internal_resistance_mohm"] >= 60:
+                risk = "高危"; score = 5
+            elif d["temp_c"] >= 40 or d["internal_resistance_mohm"] >= 50:
+                risk = "关注"; score = 3
+            batteries.append({
+                "battery_id": bid,
+                "temp_c": d["temp_c"],
+                "voltage_v": d["voltage_v"],
+                "soc_pct": d["soc_pct"],
+                "ir_mohm": d["internal_resistance_mohm"],
+                "charge_state": d["charge_state"],
+                "risk_level": risk,
+                "score": score,
+                "ts": d["ts"],
+            })
+    conn.close()
+    return {"batteries": batteries, "total": len(batteries)}
+
+
+# ===== 功能2: 电池健康度 (SOH) =====
+@app.get("/api/batteries/{battery_id}/soh")
+async def battery_soh(battery_id: str):
+    """基于内阻估算电池健康度 (SOH)"""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT internal_resistance_mohm FROM battery_samples WHERE battery_id=? ORDER BY ts DESC LIMIT 1",
+        (battery_id,)
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "未找到电池")
+    ir = row["internal_resistance_mohm"]
+    # SOH 估算: 新电池 38mOhm = 100%, 老化到 90mOhm = 50%
+    # 线性映射: SOH = max(0, 100 - (ir - 38) * 100 / 52)
+    soh = max(0, min(100, round(100 - (ir - 38) * 100 / 52, 1)))
+    health = "良好" if soh >= 80 else ("老化" if soh >= 50 else "严重老化")
+    return {
+        "battery_id": battery_id,
+        "internal_resistance_mohm": ir,
+        "soh_pct": soh,
+        "health": health,
+        "flag": "DERIVED_LABEL",
+    }
+
+
+# ===== 功能4: 充电行为画像 =====
+@app.get("/api/batteries/{battery_id}/behavior")
+async def charging_behavior(battery_id: str):
+    """分析充电行为模式"""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT * FROM battery_samples WHERE battery_id=? ORDER BY ts ASC",
+        (battery_id,)
+    ).fetchall()
+    conn.close()
+    if not rows:
+        raise HTTPException(404, "未找到电池")
+
+    # 分析充电时段
+    charge_hours = []
+    charge_durations = []
+    soc_range = []
+    temps = []
+    for r in rows:
+        d = dict(r)
+        hour = d["ts"][11:13]
+        if d["charge_state"] == "charging":
+            charge_hours.append(int(hour))
+            temps.append(d["temp_c"])
+            soc_range.append(d["soc_pct"])
+
+    if charge_hours:
+        avg_hour = sum(charge_hours) / len(charge_hours)
+        peak_hour = max(set(charge_hours), key=charge_hours.count)
+        avg_temp = round(sum(temps) / len(temps), 1) if temps else 0
+    else:
+        peak_hour = 0
+        avg_temp = 0
+
+    return {
+        "battery_id": battery_id,
+        "total_samples": len(rows),
+        "charge_samples": len(charge_hours),
+        "peak_charge_hour": peak_hour,
+        "avg_charge_hour": round(avg_hour, 1) if charge_hours else 0,
+        "avg_charge_temp": avg_temp,
+        "soc_range": [round(min(soc_range), 1), round(max(soc_range), 1)] if soc_range else [0, 100],
+        "behavior_type": "夜间充电" if peak_hour >= 22 or peak_hour <= 6 else "日间充电",
+        "flag": "DERIVED_LABEL",
+    }
+
+
+# ===== 功能5: 风险趋势预测 =====
+@app.get("/api/batteries/{battery_id}/trend")
+async def risk_trend(battery_id: str):
+    """基于历史数据预测未来风险趋势"""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT temp_c, internal_resistance_mohm, ts FROM battery_samples WHERE battery_id=? ORDER BY ts ASC",
+        (battery_id,)
+    ).fetchall()
+    conn.close()
+    if not rows:
+        raise HTTPException(404, "未找到电池")
+
+    # 取最近 48 点 (24 小时) 的温度趋势
+    recent = [dict(r) for r in rows[-48:]]
+    temps = [r["temp_c"] for r in recent]
+    irs = [r["internal_resistance_mohm"] for r in recent]
+
+    # 简单线性回归预测未来 6 个点
+    n = len(temps)
+    if n < 4:
+        return {"battery_id": battery_id, "trend": [], "current_risk": "数据不足"}
+
+    x_mean = sum(range(n)) / n
+    y_mean = sum(temps) / n
+    ss_xx = sum((i - x_mean) ** 2 for i in range(n))
+    ss_xy = sum((i - x_mean) * (temps[i] - y_mean) for i in range(n))
+    slope = ss_xy / ss_xx if ss_xx > 0 else 0
+    intercept = y_mean - slope * x_mean
+
+    # 预测未来 6 个点 (3 小时)
+    future_temps = [round(intercept + slope * (n + i), 1) for i in range(6)]
+    future_irs = [round(irs[-1] + 0.1 * (i + 1), 1) for i in range(6)]
+
+    # 风险等级预测
+    trend_risk = []
+    for t, ir in zip(future_temps, future_irs):
+        if t >= 45 or ir >= 60:
+            trend_risk.append("高危")
+        elif t >= 40 or ir >= 50:
+            trend_risk.append("关注")
+        else:
+            trend_risk.append("正常")
+
+    current_risk = trend_risk[0]
+    return {
+        "battery_id": battery_id,
+        "current_risk": current_risk,
+        "trend": [
+            {"hour": i, "temp": t, "ir": ir, "risk": r}
+            for i, (t, ir, r) in enumerate(zip(future_temps, future_irs, trend_risk))
+        ],
+        "slope": round(slope, 4),
+        "flag": "MODEL_OUTPUT",
+    }
+
+
 # ===== 首页 =====
 @app.get("/", response_class=HTMLResponse)
 async def index():
